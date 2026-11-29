@@ -1320,3 +1320,9 @@ Lingkup saat ini bergeser ke **backend + integrasi live + UAT (Tahap 8)**:
 frontend terhubung ke API, Telegram/Gemini memakai kredensial nyata,
 webhook tervalidasi, idempotensi, dan checklist penerimaan pengguna.
 Bagian asli tetap dibaca sebagai catatan sejarah, bukan spesifikasi Tahap 8.
+
+------------------------------------------------------------------------
+
+## Addendum — Tahap 9
+
+Tahap 9 menyiapkan UAT live dan deploy dengan topologi frontend Vite di Vercel, backend FastAPI di Railway (atau Render), serta Supabase PostgreSQL existing. Artefak yang ditambahkan adalah `frontend/vercel.json`, `frontend/.nvmrc`, `backend/railway.json`, dan `.github/workflows/ci.yml`. Deploy publik serta UAT memakai kredensial nyata tetap menjadi langkah manual dan tidak dianggap selesai hanya karena artefak sudah dibuat.

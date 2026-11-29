@@ -11,8 +11,8 @@ Spesifikasi utama proyek: [`SAKUCAMPUS_MASTER_SPEC.md`](./SAKUCAMPUS_MASTER_SPEC
 - Selesai: Tahap 0–7 frontend (audit, fondasi, layout/routing, halaman publik, dashboard, transaksi/anggaran, goals/reports/notifikasi/pengaturan, responsive, dan QA).
 - Selesai: database PostgreSQL, 10 tabel (termasuk idempotensi dan pending Telegram), 7 foreign key, trigger `updated_at`, role aplikasi, dan Alembic sampai head `c4d8e7a1f9b2`.
 - Selesai: backend autentikasi (register/login/me/logout, JWT Bearer, seed akun demo) dan backend lanjutan (API domain, Telegram Bot, NLP, Rule Engine, PDF, verifikasi/konsultan Gemini dengan fallback).
-- **Tahap 8 (integrasi live + UAT) sedang berlangsung**: frontend/backend sudah siap dihubungkan, tetapi pengujian memakai kredensial nyata dan penerimaan pengguna masih perlu dilaksanakan.
-- Bagian dokumentasi/env yang sudah dirapikan pada Tahap 8: mode Telegram aman, contoh tanpa secret, dan checklist E2E/UAT. Belum ada commit, deploy, atau CI yang dijalankan untuk pembaruan ini.
+- Selesai: Tahap 8 (integrasi live), termasuk webhook Telegram tervalidasi dan idempoten, Gemini 3.x dengan fallback, frontend live-by-default, serta commit `0fa7591`.
+- **Tahap 9 (UAT live + deploy) sedang berlangsung**: artefak CI, Vercel, dan Railway sudah disiapkan; UAT dengan kredensial nyata serta deploy publik belum dijalankan.
 
 ## Prasyarat
 
@@ -174,7 +174,7 @@ Route student dilindungi `ProtectedRoute`; pengguna tanpa sesi diarahkan ke `/lo
 ## Persiapan integrasi backend
 
 - Salin `frontend/.env.example` menjadi `frontend/.env` bila ingin mengatur variabel.
-- `VITE_API_BASE_URL` — base URL API (default `http://localhost:8000/api/v1`).
+- `VITE_API_BASE_URL` — base URL API (default `http://localhost:8000/api/v1`; contoh env memakai `http://127.0.0.1:8000/api/v1`).
 - `VITE_USE_MOCK_API` — hanya `true` yang memakai mock service. Tanpa variabel ini atau dengan nilai `false`, frontend memakai API live; nilai lain ditolak.
 - Helper HTTP bertipe tersedia di `frontend/src/services/api-client.ts` (`apiRequest`, `ApiError`).
 - Backend dapat dipanggil di `http://localhost:8000/api/v1`, termasuk `/auth/*`, `/transactions`, `/telegram/*`, `/nlp/*`, `/rule-engine/*`, `/reports/*`, dan `/consultant/chat`.
@@ -184,7 +184,7 @@ Route student dilindungi `ProtectedRoute`; pengguna tanpa sesi diarahkan ke `/lo
 
 ## Checklist E2E/UAT live (Tahap 8)
 
-Jalankan checklist ini manual dengan kredensial nyata dan catat hasilnya. Pembaruan dokumentasi ini tidak menjalankan commit, deploy, maupun CI.
+Jalankan checklist ini manual dengan kredensial nyata dan catat hasilnya. Artefak CI/deploy sudah disiapkan, tetapi deploy publik dan UAT live belum dijalankan.
 
 - [ ] `backend/.env` berisi `DATABASE_URL`, `JWT_SECRET` minimal 32 karakter, dan (bila diuji) `GEMINI_API_KEY`; tidak ada secret di Git atau variabel `VITE_*`.
 - [ ] `uv run alembic current` sama dengan revisi `uv run alembic heads`; seed demo berhasil.
@@ -271,9 +271,31 @@ uv run alembic current
 
 Unit test frontend mencakup perhitungan keuangan, periode, format/serialisasi, service transaksi/anggaran/goals/settings/analytics/konsultan, halaman konsultan, komponen loading, api-client, serta smoke test rute dan proteksi login. Test backend mencakup health, autentikasi, API domain, Telegram, NLP, Rule Engine, PDF, dan alur Gemini (validasi JSON, konflik verifikasi, konsultasi, serta fallback tanpa API key).
 
-## Pekerjaan berikutnya
+## Deploy dan operasional (Tahap 9)
 
-1. Uji integrasi dengan API key Gemini asli dan Telegram live.
-2. Uji penerimaan pengguna untuk alur chat transaksi, konfirmasi, dan konsultasi.
+Topologi: `frontend/` di Vercel, `backend/` di Railway, dan Supabase PostgreSQL existing. Render dapat menggantikan Railway dengan perintah build/start yang sama.
+
+Artefak yang disiapkan:
+
+- `frontend/vercel.json` — install `npm ci`, build `npm run build`, output `dist`, rewrite SPA ke `index.html`.
+- `frontend/.nvmrc` dan `frontend/package.json` — Node `20.19.0` / minimal `20.19.0`.
+- `backend/railway.json` — build `uv sync --frozen --no-dev`, start `alembic upgrade head` lalu uvicorn di `$PORT`, healthcheck `/health`.
+- `.github/workflows/ci.yml` — lint, typecheck, test, build frontend; ruff, format, pytest backend; migrasi Postgres; dan secret hygiene.
+
+Environment frontend di Vercel (build-time):
+
+| Variabel | Nilai |
+| --- | --- |
+| `VITE_API_BASE_URL` | `https://<domain-backend>/api/v1` |
+| `VITE_USE_MOCK_API` | `false` atau kosong |
+
+Environment backend di Railway (secret store): `ENVIRONMENT=production`, `DATABASE_URL` Supabase, `JWT_SECRET`, `CORS_ORIGINS=https://<domain-vercel>`, `TELEGRAM_MODE=webhook`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_URL` HTTPS, `TELEGRAM_WEBHOOK_SECRET`, `GEMINI_API_KEY`, `GEMINI_MODEL`, dan `GEMINI_TIMEOUT_SECONDS`.
+
+Urutan deploy: backup Supabase → cek `alembic current`/`heads` → migrasi → rollout backend → cek `/health` → daftarkan webhook Telegram dengan `secret_token` → smoke test → verifikasi CORS dari Vercel. Jangan jalankan `seed_demo` di produksi. Rollback: kembalikan versi Railway sebelumnya, pulihkan backup Supabase bila migrasi diubah, lalu perbarui webhook bila URL berubah.
+
+Pekerjaan berikutnya:
+
+1. Jalankan UAT live dengan Gemini dan Telegram nyata; catat hasil penerimaan pengguna.
+2. Eksekusi deploy pertama ke Vercel + Railway + Supabase memakai runbook di atas.
 3. Tambah opsi penyimpanan riwayat konsultasi bila diperlukan.
-4. Siapkan deploy/CI dan dokumentasi operasional.
+4. Putuskan apakah Render diperlukan sebagai alternatif Railway.

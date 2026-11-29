@@ -71,7 +71,19 @@ Akun demo: `andi@example.com` / `demo1234`.
 - [ ] Frontend: `VITE_API_BASE_URL` menunjuk ke backend dan `VITE_USE_MOCK_API` tidak diset/`false` (live) atau `true` bila sengaja mock.
 - [ ] Migrasi: `uv run alembic current` sama dengan `uv run alembic heads`.
 - [ ] Akun demo `andi@example.com` / `demo1234` dapat login dan alur inti berjalan.
-- [ ] Hasil UAT dicatat manual; tidak ada commit, deploy, atau CI yang dijalankan oleh perubahan dokumentasi ini.
+- [ ] Hasil UAT dicatat manual; deploy publik dan UAT live belum dijalankan oleh perubahan artefak CI/deploy ini.
+
+## Deploy Railway + Supabase
+
+Topologi yang dipakai: frontend Vite di Vercel, backend FastAPI di Railway, database Supabase PostgreSQL yang sudah ada. Render dapat memakai perintah build/start yang sama bila dipilih sebagai pengganti Railway.
+
+- `backend/railway.json` memakai `NIXPACKS`, `uv sync --frozen --no-dev`, lalu `uv run alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
+- Healthcheck Railway memakai `GET /health`. Jalankan satu worker bila Telegram masih `polling`; mode `webhook` aman untuk beberapa worker karena pending dan idempotensi tersimpan di database.
+- Simpan `DATABASE_URL`, `JWT_SECRET`, `GEMINI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, dan `TELEGRAM_WEBHOOK_URL` di platform secret store, bukan di repository atau variabel `VITE_*`.
+- `DATABASE_URL` Supabase otomatis mendapat `sslmode=require`; pastikan ekstensi `pgcrypto` tersedia untuk `gen_random_uuid()`.
+- Set `ENVIRONMENT=production`, `TELEGRAM_MODE=webhook`, HTTPS `TELEGRAM_WEBHOOK_URL`, dan `CORS_ORIGINS=https://<domain-vercel>`.
+- Daftarkan webhook ke Telegram dengan `secret_token` yang sama setelah backend live. Jangan jalankan `seed_demo` pada database produksi.
+- Urutan deploy: backup Supabase → verifikasi `alembic current`/`heads` → migrate → rollout backend → cek `/health` → daftarkan webhook → smoke test → verifikasi CORS dari Vercel.
 
 ## Quality checks
 
