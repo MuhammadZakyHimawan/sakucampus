@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import html
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -8,12 +9,27 @@ from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from app.models import Transaction, User
-from app.modules.nlp.service import parse_transaction_text
+from app.modules.gemini.client import get_gemini_client
+from app.modules.gemini.consultant import answer_consultation
+from app.modules.gemini.verifier import verify_transaction_text
+from app.modules.nlp.service import (
+    CONFIDENCE_CONFIRMATION_THRESHOLD,
+    ParsedTransactionResult,
+    parse_transaction_text,
+)
 from app.modules.reports.pdf_generator import ReportPeriodPreset, generate_financial_report_pdf
 from app.modules.rule_engine.metrics import format_rupiah
 from app.modules.rule_engine.service import evaluate_user_finances
 from app.modules.telegram.client import TelegramClientProtocol
 from app.modules.telegram.notifier import format_notification_alert_html
+from app.modules.telegram.pending import (
+    PendingConfirmation,
+    clear_pending,
+    get_pending,
+    pop_pending,
+    set_pending,
+)
+from app.schemas.gemini import GeminiVerification
 from app.schemas.transaction import TransactionCreate
 from app.services.analytics_service import (
     format_short_date_id,
@@ -69,6 +85,7 @@ def _help_text() -> str:
         "• /ringkasan — Ringkasan arus kas &amp; kategori bulan ini\n"
         "• /budget — Pantau pemakaian anggaran kategori\n"
         "• /goals — Pantau progres target tabungan\n"
+        "• /konsultan &lt;pertanyaan&gt; — Tanya konsultan keuangan\n"
         "• /pdf — Unduh laporan keuangan PDF (30 hari terakhir)\n"
         "• /batal — Batalkan transaksi Telegram terakhir (&le; 15 menit)\n"
         "• /bantuan — Tampilkan panduan ini"
@@ -347,27 +364,61 @@ async def _handle_batal(
     )
 
 
-async def _handle_natural_transaction(
+def _summary_from_parsed(parsed: ParsedTransactionResult) -> str:
+    amount = format_rupiah(parsed.amount) if parsed.amount is not None else "nominal tidak terbaca"
+    return f"{_TYPE_LABEL.get(parsed.type, parsed.type)} • {parsed.category} • {amount}"
+
+
+def _summary_from_verification(verification: GeminiVerification) -> str:
+    tx_type = verification.type or "tidak diketahui"
+    category = verification.category or "tidak diketahui"
+    amount = (
+        format_rupiah(verification.suggested_amount)
+        if verification.suggested_amount is not None
+        else "nominal mengikuti parser"
+    )
+    return f"{_TYPE_LABEL.get(tx_type, tx_type)} • {category} • {amount}"
+
+
+def _has_conflict(parsed: ParsedTransactionResult, verification: GeminiVerification) -> bool:
+    if parsed.needs_confirmation or verification.confidence < CONFIDENCE_CONFIRMATION_THRESHOLD:
+        return True
+    if verification.intent != "transaction":
+        return False
+    if verification.type is not None and verification.type != parsed.type:
+        return True
+    if verification.category is not None and verification.category != parsed.category:
+        return True
+    return (
+        verification.suggested_amount is not None and verification.suggested_amount != parsed.amount
+    )
+
+
+def _parsed_from_verification(pending: PendingConfirmation) -> ParsedTransactionResult:
+    verification = pending.verification
+    parsed = pending.parsed
+    return replace(
+        parsed,
+        amount=verification.suggested_amount
+        if verification.suggested_amount is not None
+        else parsed.amount,
+        type=verification.type or parsed.type,
+        category=verification.category or parsed.category,
+        description=(verification.description or parsed.description).strip() or parsed.description,
+        confidence=verification.confidence,
+        needs_confirmation=False,
+        model_name=pending.verification_model,
+    )
+
+
+async def _record_transaction(
     db: Session,
     client: TelegramClientProtocol,
     user: User,
     chat_id: int,
     raw_text: str,
+    parsed: ParsedTransactionResult,
 ) -> None:
-    parsed = parse_transaction_text(raw_text)
-    if parsed.amount is None:
-        await client.send_message(
-            chat_id,
-            (
-                "Maaf, nominal transaksi belum terbaca dari pesanmu.\n\n"
-                "Coba sertakan angka nominal seperti contoh berikut:\n"
-                "• <code>makan ayam geprek 20rb</code>\n"
-                "• <code>kiriman ortu 500k</code>\n"
-                "• <code>bayar kos 850.000</code>"
-            ),
-        )
-        return
-
     payload = TransactionCreate(
         description=parsed.description,
         amount=parsed.amount,
@@ -409,6 +460,126 @@ async def _handle_natural_transaction(
         db.commit()
 
 
+async def _handle_consultant(
+    db: Session,
+    client: TelegramClientProtocol,
+    user: User,
+    chat_id: int,
+    question: str,
+) -> None:
+    result = await answer_consultation(db, user, question)
+    header = (
+        "<b>Konsultan SakuCampus</b>\n"
+        if result.mode == "gemini"
+        else "<b>Konsultan SakuCampus (mode demo)</b>\n"
+    )
+    await client.send_message(chat_id, f"{header}{html.escape(result.answer)}")
+
+
+async def _handle_pending_reply(
+    db: Session,
+    client: TelegramClientProtocol,
+    telegram_user_id: int,
+    chat_id: int,
+    text: str,
+) -> bool:
+    pending = get_pending(db, telegram_user_id)
+    if pending is None:
+        return False
+
+    normalized = text.strip().lower()
+    if normalized in {"batal", "/batal", "3", "tidak"}:
+        clear_pending(db, telegram_user_id)
+        await client.send_message(chat_id, "Oke, pencatatan ini dibatalkan.")
+        return True
+    if normalized not in {"1", "2", "lokal", "local", "gemini", "ai"}:
+        await client.send_message(
+            chat_id,
+            (
+                "Balas <b>1</b> untuk pakai hasil parser lokal, "
+                "<b>2</b> untuk pakai hasil Gemini, atau <b>/batal</b>."
+            ),
+        )
+        return True
+
+    use_gemini = normalized in {"2", "gemini", "ai"}
+    chosen = _parsed_from_verification(pending) if use_gemini else pending.parsed
+    pop_pending(db, telegram_user_id)
+
+    user = get_user_by_telegram_id(db, telegram_user_id)
+    if user is None:
+        await client.send_message(chat_id, _unlinked_message())
+        return True
+    if user.telegram_chat_id != chat_id:
+        user.telegram_chat_id = chat_id
+        db.commit()
+
+    await _record_transaction(
+        db,
+        client,
+        user,
+        chat_id,
+        pending.raw_text,
+        replace(chosen, needs_confirmation=False),
+    )
+    return True
+
+
+async def _handle_natural_transaction(
+    db: Session,
+    client: TelegramClientProtocol,
+    user: User,
+    chat_id: int,
+    telegram_user_id: int,
+    raw_text: str,
+) -> None:
+    parsed = parse_transaction_text(raw_text)
+    outcome = await verify_transaction_text(raw_text, client=get_gemini_client())
+
+    if outcome.verification is not None and outcome.verification.intent == "consultation":
+        await _handle_consultant(db, client, user, chat_id, raw_text)
+        return
+
+    if parsed.amount is None:
+        await client.send_message(
+            chat_id,
+            (
+                "Maaf, nominal transaksi belum terbaca dari pesanmu.\n\n"
+                "Coba sertakan angka nominal seperti contoh berikut:\n"
+                "• <code>makan ayam geprek 20rb</code>\n"
+                "• <code>kiriman ortu 500k</code>\n"
+                "• <code>bayar kos 850.000</code>"
+            ),
+        )
+        return
+
+    if outcome.verification is not None and _has_conflict(parsed, outcome.verification):
+        set_pending(
+            db,
+            telegram_user_id,
+            PendingConfirmation(
+                raw_text=raw_text,
+                parsed=parsed,
+                verification=outcome.verification,
+                verification_model=outcome.model_name,
+                created_at=datetime.now(UTC),
+            ),
+        )
+        await client.send_message(
+            chat_id,
+            (
+                "<b>Hasil verifikasi berbeda, perlu konfirmasi.</b>\n\n"
+                f"Pesan: {html.escape(raw_text)}\n"
+                f"1) Parser lokal: {html.escape(_summary_from_parsed(parsed))}\n"
+                f"2) Gemini: {html.escape(_summary_from_verification(outcome.verification))}\n\n"
+                "Balas <b>1</b> atau <b>2</b>, atau ketik <b>/batal</b>."
+            ),
+        )
+        return
+
+    await _record_transaction(db, client, user, chat_id, raw_text, parsed)
+
+
 async def handle_telegram_update(
     db: Session,
     update: dict[str, Any],
@@ -442,6 +613,12 @@ async def handle_telegram_update(
         return False
 
     stripped = raw_text.strip()
+    command_token = stripped.split(maxsplit=1)[0].split("@", 1)[0].lower() if stripped else ""
+
+    if (not stripped.startswith("/") or command_token == "/batal") and await _handle_pending_reply(
+        db, client, telegram_user_id, chat_id, stripped
+    ):
+        return True
 
     if stripped.startswith("/"):
         parts = stripped.split(maxsplit=1)
@@ -480,6 +657,17 @@ async def handle_telegram_update(
             await _handle_budget(db, client, user, chat_id)
         elif cmd_token == "/goals":
             await _handle_goals(db, client, user, chat_id)
+        elif cmd_token == "/konsultan":
+            if arg:
+                await _handle_consultant(db, client, user, chat_id, arg)
+            else:
+                await client.send_message(
+                    chat_id,
+                    (
+                        "Tulis pertanyaanmu setelah perintah, misalnya:\n"
+                        "<code>/konsultan bagaimana cara menghemat uang saku bulan ini?</code>"
+                    ),
+                )
         elif cmd_token == "/pdf":
             await _handle_pdf(db, client, user, chat_id, arg)
         elif cmd_token == "/batal":
@@ -504,5 +692,5 @@ async def handle_telegram_update(
         user.telegram_chat_id = chat_id
         db.commit()
 
-    await _handle_natural_transaction(db, client, user, chat_id, stripped)
+    await _handle_natural_transaction(db, client, user, chat_id, telegram_user_id, stripped)
     return True

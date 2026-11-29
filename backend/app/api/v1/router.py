@@ -4,6 +4,7 @@ from app.api.v1 import (
     analytics,
     auth,
     budgets,
+    consultant,
     goals,
     nlp,
     notifications,
@@ -16,6 +17,7 @@ from app.api.v1 import (
 
 api_router = APIRouter()
 api_router.include_router(auth.router)
+api_router.include_router(consultant.router)
 api_router.include_router(transactions.router)
 api_router.include_router(budgets.router)
 api_router.include_router(goals.router)

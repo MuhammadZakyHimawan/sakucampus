@@ -102,33 +102,35 @@ export function LoginPage() {
       }
     >
       <form className="flex flex-col gap-4" onSubmit={onSubmit} noValidate>
-        <div className="rounded-lg border border-border bg-background p-4 text-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="font-semibold text-ink">Akun contoh siap uji</p>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={fillDemoCredentials}
-              className="-my-1 px-2"
-            >
-              <Wand2 className="h-3.5 w-3.5" aria-hidden="true" />
-              Isi otomatis
-            </Button>
+        {isMock ? (
+          <div className="rounded-lg border border-border bg-background p-4 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-semibold text-ink">Akun contoh siap uji</p>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={fillDemoCredentials}
+                className="-my-1 px-2"
+              >
+                <Wand2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Isi otomatis
+              </Button>
+            </div>
+            <p className="mt-1 text-ink-secondary">
+              Email:{' '}
+              <span className="font-medium text-ink">
+                {DEMO_CREDENTIALS.email}
+              </span>
+            </p>
+            <p className="text-ink-secondary">
+              Password:{' '}
+              <span className="font-medium text-ink">
+                {DEMO_CREDENTIALS.password}
+              </span>
+            </p>
           </div>
-          <p className="mt-1 text-ink-secondary">
-            Email:{' '}
-            <span className="font-medium text-ink">
-              {DEMO_CREDENTIALS.email}
-            </span>
-          </p>
-          <p className="text-ink-secondary">
-            Password:{' '}
-            <span className="font-medium text-ink">
-              {DEMO_CREDENTIALS.password}
-            </span>
-          </p>
-        </div>
+        ) : null}
 
         {errors.root?.message ? (
           <Alert variant="danger">{errors.root.message}</Alert>

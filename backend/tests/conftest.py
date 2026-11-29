@@ -15,11 +15,14 @@ os.environ["TELEGRAM_MODE"] = "disabled"
 os.environ["TELEGRAM_BOT_TOKEN"] = ""
 os.environ["TELEGRAM_BOT_USERNAME"] = "SakuCampusTestBot"
 os.environ["TELEGRAM_WEBHOOK_SECRET"] = ""
+os.environ["GEMINI_API_KEY"] = ""
 
 from app import models  # noqa: E402, F401
 from app.database import Base, get_db, set_session_factory  # noqa: E402
 from app.main import app  # noqa: E402
+from app.modules.gemini.client import set_gemini_client_override  # noqa: E402
 from app.modules.telegram.client import set_telegram_client_override  # noqa: E402
+from app.modules.telegram.pending import clear_all_pending  # noqa: E402
 
 test_engine = create_engine(
     "sqlite+pysqlite://",
@@ -49,10 +52,14 @@ set_session_factory(TestingSessionLocal)
 @pytest.fixture(autouse=True)
 def reset_database() -> Generator[None]:
     set_telegram_client_override(None)
+    set_gemini_client_override(None)
+    clear_all_pending()
     Base.metadata.drop_all(bind=test_engine)
     Base.metadata.create_all(bind=test_engine)
     yield
     set_telegram_client_override(None)
+    set_gemini_client_override(None)
+    clear_all_pending()
 
 
 @pytest.fixture

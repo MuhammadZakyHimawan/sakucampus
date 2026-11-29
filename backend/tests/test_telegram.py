@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
+from itertools import count
 from typing import Any
 
 from sqlalchemy import select
@@ -74,16 +75,20 @@ def _register_user(
     return uuid.UUID(body["user"]["id"]), {"Authorization": f"Bearer {body['accessToken']}"}
 
 
+_update_id_counter = count(2000)
+
+
 def _make_private_update(
     tg_user_id: int,
     text: str,
     *,
+    update_id: int | None = None,
     chat_id: int | None = None,
     username: str = "andi_mhs",
     chat_type: str = "private",
 ) -> dict[str, Any]:
     return {
-        "update_id": 1001,
+        "update_id": next(_update_id_counter) if update_id is None else update_id,
         "message": {
             "message_id": 1,
             "from": {"id": tg_user_id, "is_bot": False, "username": username},

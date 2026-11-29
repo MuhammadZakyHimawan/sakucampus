@@ -82,6 +82,12 @@ export async function createTelegramLinkToken(): Promise<TelegramLinkTokenRespon
 export async function connectTelegram(
   usernameSource: string,
 ): Promise<TelegramStatus> {
+  if (!isMockApiEnabled()) {
+    throw new Error(
+      'Koneksi Telegram langsung hanya tersedia pada mode mock. Gunakan kode tautan resmi pada mode live.',
+    );
+  }
+
   await wait(MOCK_DELAY);
 
   const baseUsername = usernameSource.trim().split('@')[0] || 'mahasiswa';

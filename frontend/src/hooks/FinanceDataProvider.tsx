@@ -22,6 +22,7 @@ import {
   markAllNotificationsRead as markAllNotificationsReadRequest,
   markNotificationRead as markNotificationReadRequest,
 } from '@/services/notifications.service';
+import { ApiError } from '@/services/api-client';
 import {
   fetchFinanceSettings,
   getFinancePreferences,
@@ -62,6 +63,16 @@ function sortGoalsByDeadline(items: Goal[]): Goal[] {
   return [...items].sort((a, b) => a.deadline.localeCompare(b.deadline));
 }
 
+function getDataErrorMessage(error: unknown): string {
+  if (error instanceof ApiError && error.status === 401) {
+    return 'Sesi berakhir. Silakan masuk kembali.';
+  }
+
+  return error instanceof Error && error.message
+    ? error.message
+    : 'Data keuangan gagal dimuat.';
+}
+
 export function FinanceDataProvider({ children }: { children: ReactNode }) {
   const { user, isAuthenticated, refreshUser } = useAuth();
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -84,8 +95,10 @@ export function FinanceDataProvider({ children }: { children: ReactNode }) {
     try {
       const freshNotifs = await getNotifications();
       setNotifications(freshNotifs);
-    } catch {
-      // Abaikan kegagalan sinkronisasi notifikasi latar belakang.
+    } catch (syncError) {
+      if (syncError instanceof ApiError && syncError.status === 401) {
+        setError(getDataErrorMessage(syncError));
+      }
     }
   }, [isAuthenticated]);
 
@@ -125,11 +138,7 @@ export function FinanceDataProvider({ children }: { children: ReactNode }) {
         setError(null);
         lastSyncRef.current = Date.now();
       } catch (loadError) {
-        setError(
-          loadError instanceof Error
-            ? loadError.message
-            : 'Data keuangan gagal dimuat.',
-        );
+        setError(getDataErrorMessage(loadError));
       } finally {
         setIsLoading(false);
         setIsRefreshing(false);
@@ -187,11 +196,7 @@ export function FinanceDataProvider({ children }: { children: ReactNode }) {
         if (cancelled) {
           return;
         }
-        setError(
-          loadError instanceof Error
-            ? loadError.message
-            : 'Data keuangan gagal dimuat.',
-        );
+        setError(getDataErrorMessage(loadError));
       })
       .finally(() => {
         if (!cancelled) {

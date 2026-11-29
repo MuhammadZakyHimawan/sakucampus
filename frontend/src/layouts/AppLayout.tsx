@@ -4,6 +4,7 @@ import { AppHeader } from '@/components/layout/AppHeader';
 import { AppSidebar } from '@/components/layout/AppSidebar';
 import { MobileNavigation } from '@/components/layout/MobileNavigation';
 import { LoadingState } from '@/components/ui/LoadingState';
+import { ChatWidget } from '@/features/consultant/components/ChatWidget';
 
 export function AppLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -29,6 +30,7 @@ export function AppLayout() {
           </Suspense>
         </main>
       </div>
+      <ChatWidget />
     </div>
   );
 }

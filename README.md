@@ -2,16 +2,17 @@
 
 SakuCampus adalah konsultan keuangan proaktif untuk mahasiswa: mencatat transaksi semudah chatting, lalu memantau kondisi keuangan tanpa perhitungan manual.
 
-Repositori ini berisi **website frontend MVP** (React + Vite + TypeScript) dan **backend FastAPI** dengan autentikasi JWT. PostgreSQL sudah disiapkan dengan 7 tabel, role aplikasi, dan baseline Alembic. Frontend masih memakai mock untuk data domain sampai tahap integrasi; Telegram Bot, NLP, dan Rule Engine belum diimplementasikan.
+Repositori ini berisi **website frontend MVP** (React + Vite + TypeScript) dan **backend FastAPI** lengkap dengan JWT, API domain, Telegram Bot, NLP klasifikasi, Rule Engine, laporan PDF, dan integrasi Gemini. Frontend memakai API live secara default; mock/localStorage hanya aktif jika `VITE_USE_MOCK_API=true`. Kunci Gemini hanya dibaca di backend.
 
 Spesifikasi utama proyek: [`SAKUCAMPUS_MASTER_SPEC.md`](./SAKUCAMPUS_MASTER_SPEC.md).
 
 ## Status tahap
 
-- Tahap 0–7 frontend selesai: audit, fondasi, layout/routing, halaman publik, dashboard, transaksi/anggaran, goals/reports/notifikasi/pengaturan, responsive, dan QA.
-- Tahap database selesai: PostgreSQL, 7 tabel, 6 foreign key, trigger `updated_at`, role aplikasi, dan baseline Alembic.
-- Tahap backend autentikasi selesai: FastAPI, register/login/me/logout, JWT Bearer, seed akun demo, dan test.
-- Tahap berikutnya: API domain (transaksi, anggaran, dashboard, goals, notifikasi), integrasi frontend, Telegram, NLP, dan Rule Engine.
+- Selesai: Tahap 0–7 frontend (audit, fondasi, layout/routing, halaman publik, dashboard, transaksi/anggaran, goals/reports/notifikasi/pengaturan, responsive, dan QA).
+- Selesai: database PostgreSQL, 10 tabel (termasuk idempotensi dan pending Telegram), 7 foreign key, trigger `updated_at`, role aplikasi, dan Alembic sampai head `c4d8e7a1f9b2`.
+- Selesai: backend autentikasi (register/login/me/logout, JWT Bearer, seed akun demo) dan backend lanjutan (API domain, Telegram Bot, NLP, Rule Engine, PDF, verifikasi/konsultan Gemini dengan fallback).
+- **Tahap 8 (integrasi live + UAT) sedang berlangsung**: frontend/backend sudah siap dihubungkan, tetapi pengujian memakai kredensial nyata dan penerimaan pengguna masih perlu dilaksanakan.
+- Bagian dokumentasi/env yang sudah dirapikan pada Tahap 8: mode Telegram aman, contoh tanpa secret, dan checklist E2E/UAT. Belum ada commit, deploy, atau CI yang dijalankan untuk pembaruan ini.
 
 ## Prasyarat
 
@@ -140,6 +141,7 @@ Dijalankan dari folder `backend`:
 | `/budgets`            | Anggaran             |
 | `/goals`              | Target tabungan      |
 | `/reports`            | Laporan              |
+| `/consultant`         | Konsultan keuangan   |
 | `/notifications`      | Notifikasi           |
 | `/education`          | Edukasi finansial    |
 | `/settings/profile`   | Profil               |
@@ -157,42 +159,59 @@ Route student dilindungi `ProtectedRoute`; pengguna tanpa sesi diarahkan ke `/lo
 - Saldo dihitung dari `initialBalance + total income - total expense` (lihat `src/utils/calculations.ts`).
 - Mock data terpusat di `src/mocks/`, diakses melalui lapisan service di `src/services/`.
 
-## Integrasi yang masih simulasi
+## Status integrasi
 
-| Fitur                | Kondisi saat ini                                                        |
-| -------------------- | ----------------------------------------------------------------------- |
-| Autentikasi          | Backend JWT siap di `/api/v1/auth/*`; frontend masih mock                |
-| Transaksi & anggaran | Mock service + localStorage, validasi dan CRUD berfungsi                |
-| Dashboard & laporan  | Dihitung dari dataset mock yang sama                                    |
-| Notifikasi           | Data mock + status baca/tandai di localStorage                          |
-| Telegram             | Simulasi hubungkan/putuskan; tidak ada bot atau webhook nyata           |
-| Ubah password        | Simulasi; kredensial demo tidak berubah                                 |
-| Backend/API          | FastAPI auth + health tersedia; API domain belum                        |
+| Fitur                | Kondisi saat ini                                                                       |
+| -------------------- | -------------------------------------------------------------------------------------- |
+| Autentikasi          | Backend JWT di `/api/v1/auth/*`; frontend menyimpan sesi di localStorage                |
+| Transaksi & anggaran | API backend dipakai saat live; mock/localStorage hanya dengan `VITE_USE_MOCK_API=true`  |
+| Dashboard & laporan  | Dihitung dari data API backend atau data mock; PDF tersedia                            |
+| Notifikasi           | Rule Engine backend atau data mock/localStorage                                        |
+| Telegram             | Mode default `disabled`; `polling`/`webhook` aktif bila token diisi                    |
+| Gemini               | Verifikasi transaksi + konsultan; fallback demo bila kunci tidak tersedia              |
+| Ubah password        | Simulasi di mode mock; backend menyediakan endpoint perubahan password                 |
 
 ## Persiapan integrasi backend
 
 - Salin `frontend/.env.example` menjadi `frontend/.env` bila ingin mengatur variabel.
 - `VITE_API_BASE_URL` — base URL API (default `http://localhost:8000/api/v1`).
-- `VITE_USE_MOCK_API` — `true` (default) memakai mock service; `false` disiapkan untuk integrasi HTTP.
+- `VITE_USE_MOCK_API` — hanya `true` yang memakai mock service. Tanpa variabel ini atau dengan nilai `false`, frontend memakai API live; nilai lain ditolak.
 - Helper HTTP bertipe tersedia di `frontend/src/services/api-client.ts` (`apiRequest`, `ApiError`).
-- Backend auth sudah dapat dipanggil di `http://localhost:8000/api/v1/auth/*`.
-- Service domain saat ini masih mock; penggantian ke HTTP dapat dilakukan tanpa mengubah komponen karena kontrak fungsi dan tipe data sudah dipisahkan.
+- Backend dapat dipanggil di `http://localhost:8000/api/v1`, termasuk `/auth/*`, `/transactions`, `/telegram/*`, `/nlp/*`, `/rule-engine/*`, `/reports/*`, dan `/consultant/chat`.
+- Service domain memiliki dua mode; penggantian ke HTTP tidak mengubah komponen karena kontrak fungsi dan tipe data sudah dipisahkan.
+- Untuk Gemini, isi `GEMINI_API_KEY`, `GEMINI_MODEL` (Gemini 3.x, default `gemini-3.1-flash-lite`), dan `GEMINI_TIMEOUT_SECONDS` di `backend/.env` (lihat `.env.example`). Jangan menaruh kunci di variabel `VITE_*`.
+- Tanpa API key, verifikasi memakai hasil parser lokal dan konsultan menampilkan ringkasan deterministik berlabel “mode demo”.
+
+## Checklist E2E/UAT live (Tahap 8)
+
+Jalankan checklist ini manual dengan kredensial nyata dan catat hasilnya. Pembaruan dokumentasi ini tidak menjalankan commit, deploy, maupun CI.
+
+- [ ] `backend/.env` berisi `DATABASE_URL`, `JWT_SECRET` minimal 32 karakter, dan (bila diuji) `GEMINI_API_KEY`; tidak ada secret di Git atau variabel `VITE_*`.
+- [ ] `uv run alembic current` sama dengan revisi `uv run alembic heads`; seed demo berhasil.
+- [ ] `VITE_API_BASE_URL` mengarah ke backend live dan `VITE_USE_MOCK_API` tidak diset atau `false` untuk mode live.
+- [ ] Login dengan `andi@example.com` / `demo1234`; CRUD transaksi, anggaran, goals, notifikasi, laporan, dan PDF berfungsi.
+- [ ] `/consultant` menjawab dengan model Gemini 3.x (`mode: gemini`); tanpa kunci, jawaban fallback berlabel demo.
+- [ ] Telegram: `disabled` saat tanpa token; `polling` saat development; `webhook` memakai HTTPS + secret dan menolak secret salah.
+- [ ] Alur Telegram: `/start <token>`, chat transaksi, konfirmasi benturan (`1`/`2`), `/konsultan`, dan `/batal`.
+- [ ] Webhook retry dengan `update_id` sama tidak membuat transaksi ganda; konfirmasi pending tersimpan di DB dan kedaluwarsa sesuai TTL.
+- [ ] `npm run lint`, `npm run typecheck`, `npm run test`, `npm run build`, `uv run ruff check .`, `uv run ruff format --check .`, dan `uv run pytest` lolos.
 
 ## Struktur folder
 
 ```text
 backend/
 ├── app/
-│   ├── api/v1/        # Router auth dan health
-│   ├── core/          # Security, dependency, JWT
-│   ├── models/        # 7 model SQLAlchemy
+│   ├── api/v1/        # Router auth, domain, Telegram, NLP, laporan, konsultan
+│   ├── core/          # Security, dependency, JWT, kategori
+│   ├── models/        # Model SQLAlchemy
+│   ├── modules/       # NLP, rule engine, Telegram, reports, Gemini
 │   ├── schemas/       # Pydantic schema camelCase
 │   ├── scripts/       # Seed demo
-│   ├── services/      # Auth service
+│   ├── services/      # Service domain dan analitik
 │   ├── config.py
 │   ├── database.py
 │   └── main.py
-├── migrations/        # Baseline Alembic
+├── migrations/        # Migrasi Alembic
 ├── tests/
 ├── alembic.ini
 └── pyproject.toml
@@ -203,8 +222,8 @@ frontend/
 │   ├── app/          # App, router, providers
 │   ├── components/   # UI, layout, charts, feedback
 │   ├── features/     # auth, dashboard, transactions, budgets, goals,
-│   │                 # reports, notifications, education, profile, telegram,
-│   │                 # finance, landing
+│   │                 # reports, consultant, notifications, education, profile,
+│   │                 # telegram, finance, landing
 │   ├── hooks/        # FinanceDataProvider + context
 │   ├── layouts/      # PublicLayout, AppLayout
 │   ├── lib/          # config, constants, kategori, navigasi, util kecil
@@ -224,9 +243,9 @@ frontend/
 - Saldo awal akun demo: Rp1.000.000; batas saldo minimum: Rp250.000.
 - Transfer internal tidak dihitung sebagai pengeluaran konsumtif atau pemasukan baru.
 - Konten Edukasi bersifat statis dan ditandai sebagai contoh.
-- Mock auth frontend, penyimpanan localStorage, dan simulasi Telegram **bukan** untuk production.
+- Mock auth, penyimpanan localStorage, dan simulasi Telegram **bukan** untuk production; alur live memakai backend API.
 - Logout backend bersifat stateless; token tetap valid sampai kedaluwarsa (24 jam).
-- Endpoint domain masih memakai mock frontend; integrasi HTTP dikerjakan setelah API domain tersedia.
+- Mode live adalah default; mock hanya untuk demo lokal bila `VITE_USE_MOCK_API=true`.
 
 ## Verifikasi kualitas
 
@@ -250,12 +269,11 @@ uv run pytest
 uv run alembic current
 ```
 
-Unit test frontend mencakup perhitungan keuangan, periode, format/serialisasi, service transaksi/anggaran/goals/settings/analytics, komponen loading, api-client, serta smoke test rute dan proteksi login. Test backend mencakup health, register, login, token expiry, `/me`, logout, duplikasi email, validasi input, dan hashing password.
+Unit test frontend mencakup perhitungan keuangan, periode, format/serialisasi, service transaksi/anggaran/goals/settings/analytics/konsultan, halaman konsultan, komponen loading, api-client, serta smoke test rute dan proteksi login. Test backend mencakup health, autentikasi, API domain, Telegram, NLP, Rule Engine, PDF, dan alur Gemini (validasi JSON, konflik verifikasi, konsultasi, serta fallback tanpa API key).
 
 ## Pekerjaan berikutnya
 
-1. API transaksi, anggaran, dashboard, goals, dan notifikasi.
-2. Integrasi frontend ke API menggunakan `api-client.ts`.
-3. Telegram Bot, webhook, dan one-time link token.
-4. Dataset transaksi mahasiswa, training NLP, dan Rule Engine.
-5. Integration test dan user acceptance test.
+1. Uji integrasi dengan API key Gemini asli dan Telegram live.
+2. Uji penerimaan pengguna untuk alur chat transaksi, konfirmasi, dan konsultasi.
+3. Tambah opsi penyimpanan riwayat konsultasi bila diperlukan.
+4. Siapkan deploy/CI dan dokumentasi operasional.

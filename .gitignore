@@ -3,3 +3,8 @@
 
 # Ada Library Information
 *.ali
+
+# Environment files
+.env
+.env.*
+!.env.example

@@ -59,6 +59,10 @@ const STATUS_BADGE: Record<
   critical: { label: 'Kritis', variant: 'danger' },
 };
 
+function getErrorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message ? error.message : fallback;
+}
+
 interface ComparisonItemProps {
   label: string;
   current: number;
@@ -114,53 +118,91 @@ function ComparisonItem({
 
 export function ReportsPage() {
   const { user } = useAuth();
-  const { transactions, syncVersion, isLoading, error } = useFinanceData();
+  const { transactions, syncVersion, isLoading, error, refresh } =
+    useFinanceData();
   const { toast } = useToast();
   const isMock = isMockApiEnabled();
 
   const [period, setPeriod] = useState<PeriodPreset>(DEFAULT_DASHBOARD_PERIOD);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
-  const [serverReport, setServerReport] = useState<ReportData | null>(null);
+  const [serverReport, setServerReport] = useState<{
+    key: string;
+    data: ReportData;
+  } | null>(null);
+  const [reportError, setReportError] = useState<string | null>(null);
+  const [reportReload, setReportReload] = useState(0);
   const [isPreviewingPdf, setIsPreviewingPdf] = useState(false);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
 
   const hasCustomRange =
     startDate !== '' && endDate !== '' && startDate <= endDate;
+  const reportKey = hasCustomRange
+    ? `${period}|${startDate}|${endDate}`
+    : `${period}|preset`;
 
   useEffect(() => {
     if (isMock || !user?.id) {
       setServerReport(null);
+      setReportError(null);
       return;
     }
 
     let cancelled = false;
 
+    setReportError(null);
     fetchReportAnalytics(
       period,
       hasCustomRange ? { startDate, endDate } : undefined,
     )
       .then((data) => {
         if (!cancelled) {
-          setServerReport(data);
+          setServerReport({ key: reportKey, data });
+          setReportError(null);
         }
       })
-      .catch(() => {
-        // Pertahankan kalkulasi lokal sebagai fallback.
+      .catch((loadError: unknown) => {
+        if (cancelled) {
+          return;
+        }
+
+        const message = getErrorMessage(loadError, 'Laporan gagal dimuat.');
+        setServerReport(null);
+        setReportError(message);
+        toast({
+          title: 'Gagal memuat laporan',
+          description: message,
+          variant: 'error',
+        });
       });
 
     return () => {
       cancelled = true;
     };
-  }, [isMock, user?.id, period, startDate, endDate, hasCustomRange, syncVersion]);
+  }, [
+    isMock,
+    user?.id,
+    period,
+    startDate,
+    endDate,
+    hasCustomRange,
+    reportKey,
+    syncVersion,
+    reportReload,
+    toast,
+  ]);
 
   const localReport = useMemo(
     () => buildReportData({ transactions, preset: period }),
     [transactions, period],
   );
 
-  const report = !isMock && serverReport ? serverReport : localReport;
-  const hasTransactions = report.transactions.length > 0;
+  const report = isMock
+    ? localReport
+    : serverReport?.key === reportKey
+      ? serverReport.data
+      : null;
+  const hasTransactions = (report?.transactions.length ?? 0) > 0;
 
   const pdfParams = useMemo(
     () =>
@@ -171,6 +213,10 @@ export function ReportsPage() {
   );
 
   const handleExportCsv = () => {
+    if (!report) {
+      return;
+    }
+
     const rows: (string | number)[][] = [
       ['Tanggal', 'Deskripsi', 'Jenis', 'Kategori', 'Sumber', 'Nominal'],
       ...report.transactions.map((transaction) => [
@@ -257,30 +303,30 @@ export function ReportsPage() {
     {
       key: 'income',
       label: 'Pemasukan',
-      current: report.summary.income,
-      previous: report.comparison.previous.income,
-      change: report.comparison.incomeChange,
+      current: report?.summary.income ?? 0,
+      previous: report?.comparison.previous.income ?? 0,
+      change: report?.comparison.incomeChange ?? null,
       betterWhenHigher: true,
     },
     {
       key: 'expense',
       label: 'Pengeluaran',
-      current: report.summary.expense,
-      previous: report.comparison.previous.expense,
-      change: report.comparison.expenseChange,
+      current: report?.summary.expense ?? 0,
+      previous: report?.comparison.previous.expense ?? 0,
+      change: report?.comparison.expenseChange ?? null,
       betterWhenHigher: false,
     },
     {
       key: 'net',
       label: 'Net cash flow',
-      current: report.summary.net,
-      previous: report.comparison.previous.net,
-      change: report.comparison.netChange,
+      current: report?.summary.net ?? 0,
+      previous: report?.comparison.previous.net ?? 0,
+      change: report?.comparison.netChange ?? null,
       betterWhenHigher: true,
     },
   ];
 
-  const statusMeta = report.financialStatus
+  const statusMeta = report?.financialStatus
     ? STATUS_BADGE[report.financialStatus]
     : null;
 
@@ -381,7 +427,22 @@ export function ReportsPage() {
         </Card>
       ) : error ? (
         <Card>
-          <ErrorState message={error} />
+          <ErrorState message={error} onRetry={() => void refresh()} />
+        </Card>
+      ) : !isMock && reportError ? (
+        <Card>
+          <ErrorState
+            title="Gagal memuat laporan"
+            message={reportError}
+            onRetry={() => setReportReload((value) => value + 1)}
+          />
+        </Card>
+      ) : !report ? (
+        <Card>
+          <ErrorState
+            title="Data laporan belum tersedia"
+            message="Laporan tidak dapat ditampilkan. Periksa sesi dan koneksi backend kamu."
+          />
         </Card>
       ) : !hasTransactions ? (
         <Card>

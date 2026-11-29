@@ -251,6 +251,17 @@ export interface ReportComparison {
   netChange: number | null;
 }
 
+export interface ConsultantTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface ConsultantChatResponse {
+  answer: string;
+  mode: 'gemini' | 'fallback';
+  modelName: string;
+}
+
 export interface ReportData {
   range: PeriodRange;
   previousRange: PeriodRange;

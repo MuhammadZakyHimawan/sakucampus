@@ -17,8 +17,5 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: './src/test/setup.ts',
     restoreMocks: true,
-    env: {
-      VITE_USE_MOCK_API: 'true',
-    },
   },
 });

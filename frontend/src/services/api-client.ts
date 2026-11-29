@@ -42,12 +42,25 @@ export function getAccessToken(): string | null {
   }
 }
 
-export function setAccessToken(token: string | null): void {
+export function setAccessToken(
+  token: string | null,
+  expiresInSeconds?: number,
+): void {
   try {
     if (token) {
       window.localStorage.setItem(STORAGE_KEYS.token, token);
+      if (
+        typeof expiresInSeconds === 'number' &&
+        Number.isFinite(expiresInSeconds)
+      ) {
+        window.localStorage.setItem(
+          STORAGE_KEYS.tokenExpiresAt,
+          String(Date.now() + expiresInSeconds * 1000),
+        );
+      }
     } else {
       window.localStorage.removeItem(STORAGE_KEYS.token);
+      window.localStorage.removeItem(STORAGE_KEYS.tokenExpiresAt);
     }
   } catch {
     // Abaikan bila localStorage tidak tersedia.
@@ -158,6 +171,7 @@ function handleUnauthorizedIfNeeded(status: number, skipAuth?: boolean): void {
     setAccessToken(null);
     try {
       window.localStorage.removeItem(STORAGE_KEYS.auth);
+      window.localStorage.removeItem(STORAGE_KEYS.tokenExpiresAt);
     } catch {
       // Abaikan bila localStorage tidak tersedia.
     }

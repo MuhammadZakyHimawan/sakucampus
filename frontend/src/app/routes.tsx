@@ -50,6 +50,11 @@ const ReportsPage = lazy(() =>
     default: module.ReportsPage,
   })),
 );
+const ConsultantPage = lazy(() =>
+  import('@/features/consultant/ConsultantPage').then((module) => ({
+    default: module.ConsultantPage,
+  })),
+);
 const NotificationsPage = lazy(() =>
   import('@/features/notifications/NotificationsPage').then((module) => ({
     default: module.NotificationsPage,
@@ -97,6 +102,7 @@ export const appRoutes: RouteObject[] = [
           { path: '/budgets', element: <BudgetsPage /> },
           { path: '/goals', element: <GoalsPage /> },
           { path: '/reports', element: <ReportsPage /> },
+          { path: '/consultant', element: <ConsultantPage /> },
           { path: '/notifications', element: <NotificationsPage /> },
           { path: '/education', element: <EducationPage /> },
           { path: '/settings/profile', element: <ProfilePage /> },

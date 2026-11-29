@@ -5,6 +5,7 @@ import { CategoryChart } from '@/components/charts/CategoryChart';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { ErrorState } from '@/components/ui/ErrorState';
 import { LoadingState } from '@/components/ui/LoadingState';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { PeriodFilter } from '@/components/ui/PeriodFilter';
@@ -37,6 +38,10 @@ const STATUS_CONFIG: Record<
   critical: { label: 'Status: Kritis', variant: 'danger' },
 };
 
+function getErrorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message ? error.message : fallback;
+}
+
 export function DashboardPage() {
   const { user } = useAuth();
   const { toast } = useToast();
@@ -50,6 +55,7 @@ export function DashboardPage() {
     refresh,
   } = useFinanceData();
   const isMock = isMockApiEnabled();
+  const activeUser = isMock ? (user ?? DEMO_USER) : user;
 
   const [period, setPeriod] = useState<PeriodPreset>(
     () => financeSettings.period,
@@ -57,6 +63,8 @@ export function DashboardPage() {
   const [serverDashboard, setServerDashboard] = useState<DashboardData | null>(
     null,
   );
+  const [dashboardError, setDashboardError] = useState<string | null>(null);
+  const [analyticsReload, setAnalyticsReload] = useState(0);
   const [isPdfPreviewing, setIsPdfPreviewing] = useState(false);
   const [isPdfDownloading, setIsPdfDownloading] = useState(false);
 
@@ -67,44 +75,65 @@ export function DashboardPage() {
   useEffect(() => {
     if (isMock || !user?.id) {
       setServerDashboard(null);
+      setDashboardError(null);
       return;
     }
 
     let cancelled = false;
 
+    setDashboardError(null);
     fetchDashboardSummary(period)
       .then((data) => {
         if (!cancelled) {
           setServerDashboard(data);
+          setDashboardError(null);
         }
       })
-      .catch(() => {
-        // Gunakan fallback kalkulasi lokal bila jaringan sementara lambat.
+      .catch((loadError: unknown) => {
+        if (cancelled) {
+          return;
+        }
+
+        const message = getErrorMessage(
+          loadError,
+          'Ringkasan keuangan gagal dimuat.',
+        );
+        setServerDashboard(null);
+        setDashboardError(message);
+        toast({
+          title: 'Gagal memuat ringkasan keuangan',
+          description: message,
+          variant: 'error',
+        });
       });
 
     return () => {
       cancelled = true;
     };
-  }, [isMock, user?.id, period, syncVersion]);
+  }, [isMock, user?.id, period, syncVersion, analyticsReload, toast]);
 
-  const fallbackDashboard = useMemo(
-    () =>
-      buildDashboardData({
-        user: user ?? DEMO_USER,
-        transactions,
-        budgets,
-        preset: period,
-      }),
-    [period, user, transactions, budgets],
-  );
+  const fallbackDashboard = useMemo(() => {
+    if (!activeUser) {
+      return null;
+    }
+
+    return buildDashboardData({
+      user: activeUser,
+      transactions,
+      budgets,
+      preset: period,
+    });
+  }, [activeUser, period, transactions, budgets]);
 
   const dashboard =
     !isMock && serverDashboard && serverDashboard.period === period
       ? serverDashboard
-      : fallbackDashboard;
+      : isMock
+        ? fallbackDashboard
+        : null;
 
   const activeStatus: FinancialStatus =
-    dashboard.summary.financialStatus ?? 'normal';
+    dashboard?.summary.financialStatus ?? 'normal';
   const statusBadge = STATUS_CONFIG[activeStatus];
 
   const handleSync = async () => {
@@ -166,10 +195,14 @@ export function DashboardPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title={`Halo, ${getFirstName(user?.name ?? DEMO_USER.name)}`}
-        description={`Ringkasan keuanganmu untuk ${dashboard.range.label.toLowerCase()} · ${formatDate(
-          dashboard.range.start,
-        )} – ${formatDate(dashboard.range.end)}.`}
+        title={activeUser ? `Halo, ${getFirstName(activeUser.name)}` : 'Halo'}
+        description={
+          dashboard
+            ? `Ringkasan keuanganmu untuk ${dashboard.range.label.toLowerCase()} · ${formatDate(
+                dashboard.range.start,
+              )} – ${formatDate(dashboard.range.end)}.`
+            : 'Ringkasan keuanganmu akan ditampilkan setelah data tersedia.'
+        }
         actions={
           <>
             {isMock ? (
@@ -219,6 +252,21 @@ export function DashboardPage() {
       {isLoading ? (
         <Card>
           <LoadingState message="Memuat ringkasan keuangan..." />
+        </Card>
+      ) : !isMock && dashboardError ? (
+        <Card>
+          <ErrorState
+            title="Gagal memuat ringkasan keuangan"
+            message={dashboardError}
+            onRetry={() => setAnalyticsReload((value) => value + 1)}
+          />
+        </Card>
+      ) : !dashboard ? (
+        <Card>
+          <ErrorState
+            title="Data belum tersedia"
+            message="Ringkasan keuangan tidak dapat ditampilkan. Periksa sesi dan koneksi backend kamu."
+          />
         </Card>
       ) : (
         <>

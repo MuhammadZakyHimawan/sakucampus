@@ -9,6 +9,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/Card';
+import { ErrorState } from '@/components/ui/ErrorState';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { useToast } from '@/components/ui/toast-context';
 import { useAuth } from '@/features/auth/auth-context';
@@ -25,7 +26,18 @@ export function ProfilePage() {
   const logout = useLogout();
   const { toast } = useToast();
   const isMock = isMockApiEnabled();
-  const activeUser = user ?? DEMO_USER;
+  const activeUser = isMock ? (user ?? DEMO_USER) : user;
+
+  if (!activeUser) {
+    return (
+      <Card>
+        <ErrorState
+          title="Sesi tidak aktif"
+          message="Silakan masuk terlebih dahulu untuk mengelola profil."
+        />
+      </Card>
+    );
+  }
 
   const handleProfileSubmit = async (values: ProfileFormValues) => {
     try {

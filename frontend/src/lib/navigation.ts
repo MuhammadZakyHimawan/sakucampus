@@ -4,6 +4,7 @@ import {
   Bell,
   GraduationCap,
   LayoutDashboard,
+  MessageCircle,
   Send,
   Settings2,
   Target,
@@ -42,6 +43,7 @@ export const navGroups: NavGroup[] = [
   {
     label: 'Lainnya',
     items: [
+      { label: 'Konsultan', to: '/consultant', icon: MessageCircle },
       { label: 'Notifikasi', to: '/notifications', icon: Bell },
       { label: 'Edukasi', to: '/education', icon: GraduationCap },
     ],

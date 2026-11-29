@@ -3,10 +3,16 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+from typing import Any
 
 from app.database import get_session_factory
 from app.modules.telegram.client import TelegramClientProtocol, get_telegram_client
 from app.modules.telegram.handlers import handle_telegram_update
+from app.modules.telegram.processed import (
+    extract_update_id,
+    is_update_processed,
+    mark_update_processed,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -49,9 +55,22 @@ class TelegramPoller:
             self._task = None
             logger.info("Telegram long-polling worker stopped.")
 
-    async def _run_loop(self) -> None:
+    async def _process_updates(self, updates: list[dict[str, Any]]) -> None:
         assert self._client is not None
         session_factory = get_session_factory()
+        for update in updates:
+            update_id = extract_update_id(update)
+            with session_factory() as db:
+                already_processed = update_id is not None and is_update_processed(db, update_id)
+                if not already_processed:
+                    await handle_telegram_update(db, update, self._client)
+                    if update_id is not None:
+                        mark_update_processed(db, update_id)
+            if update_id is not None:
+                self._offset = update_id + 1
+
+    async def _run_loop(self) -> None:
+        assert self._client is not None
 
         while not self._stop_event.is_set():
             try:
@@ -59,19 +78,7 @@ class TelegramPoller:
                     offset=self._offset,
                     timeout=self._poll_timeout,
                 )
-                for update in updates:
-                    update_id = update.get("update_id")
-                    if isinstance(update_id, int):
-                        self._offset = update_id + 1
-                    try:
-                        with session_factory() as db:
-                            await handle_telegram_update(db, update, self._client)
-                    except Exception as exc:  # noqa: BLE001
-                        logger.warning(
-                            "Error processing Telegram update %s (%s)",
-                            update_id,
-                            type(exc).__name__,
-                        )
+                await self._process_updates(updates)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001

@@ -7,6 +7,7 @@ import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { useToast } from '@/components/ui/toast-context';
+import { isMockApiEnabled } from '@/lib/config';
 import { AuthCard } from './AuthCard';
 import { forgotPasswordSchema } from './schemas';
 import type { ForgotPasswordFormValues } from './schemas';
@@ -15,6 +16,7 @@ export function ForgotPasswordPage() {
   const [submittedEmail, setSubmittedEmail] = useState<string | null>(null);
   const navigate = useNavigate();
   const { toast } = useToast();
+  const isMock = isMockApiEnabled();
 
   const {
     register,
@@ -27,6 +29,10 @@ export function ForgotPasswordPage() {
   });
 
   const onSubmit = handleSubmit(async (values) => {
+    if (!isMock) {
+      return;
+    }
+
     await new Promise<void>((resolve) => {
       window.setTimeout(resolve, 600);
     });
@@ -108,13 +114,25 @@ export function ForgotPasswordPage() {
           {...register('email')}
         />
 
-        <Button type="submit" className="w-full" isLoading={isSubmitting}>
+        <Button
+          type="submit"
+          className="w-full"
+          isLoading={isSubmitting}
+          disabled={!isMock}
+        >
           Kirim tautan reset
         </Button>
 
-        <Alert variant="info" title="Simulasi">
-          Pada versi MVP ini, tautan reset tidak benar-benar dikirim ke email.
-        </Alert>
+        {isMock ? (
+          <Alert variant="info" title="Simulasi">
+            Pada versi MVP ini, tautan reset tidak benar-benar dikirim ke email.
+          </Alert>
+        ) : (
+          <Alert variant="warning" title="Belum tersedia">
+            Pengiriman tautan reset belum terhubung ke backend. Fitur ini hanya
+            dapat dijalankan pada mode mock.
+          </Alert>
+        )}
 
         <p className="flex items-start gap-2 text-xs leading-relaxed text-ink-secondary">
           <ShieldCheck

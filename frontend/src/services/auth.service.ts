@@ -63,6 +63,31 @@ function readStoredUser(key: string): User | null {
   }
 }
 
+function isSessionExpired(): boolean {
+  try {
+    const stored = window.localStorage.getItem(STORAGE_KEYS.tokenExpiresAt);
+
+    if (!stored) {
+      return false;
+    }
+
+    const expiresAt = Number(stored);
+
+    return Number.isFinite(expiresAt) && Date.now() >= expiresAt;
+  } catch {
+    return false;
+  }
+}
+
+function clearExpiredSession(): void {
+  setAccessToken(null);
+  try {
+    window.localStorage.removeItem(STORAGE_KEYS.auth);
+  } catch {
+    // Abaikan bila penyimpanan lokal penuh/diblokir.
+  }
+}
+
 function persistSessionUser(user: User): void {
   try {
     window.localStorage.setItem(STORAGE_KEYS.auth, JSON.stringify(user));
@@ -84,7 +109,7 @@ export async function login(email: string, password: string): Promise<User> {
       body: { email: email.trim().toLowerCase(), password },
       skipAuth: true,
     });
-    setAccessToken(response.accessToken);
+    setAccessToken(response.accessToken, response.expiresIn);
     persistSessionUser(response.user);
     return response.user;
   }
@@ -124,7 +149,7 @@ export async function register(input: RegisterInput): Promise<User> {
       },
       skipAuth: true,
     });
-    setAccessToken(response.accessToken);
+    setAccessToken(response.accessToken, response.expiresIn);
     persistSessionUser(response.user);
     return response.user;
   }
@@ -162,6 +187,11 @@ export async function fetchCurrentUser(): Promise<User> {
     return stored;
   }
 
+  if (isSessionExpired()) {
+    clearExpiredSession();
+    throw new Error('Sesi berakhir. Silakan masuk kembali.');
+  }
+
   const user = await apiRequest<User>('/auth/me');
   persistSessionUser(user);
   return user;
@@ -180,8 +210,15 @@ export function logout(): void {
 }
 
 export function getStoredUser(): User | null {
-  if (!isMockApiEnabled() && !getAccessToken()) {
-    return null;
+  if (!isMockApiEnabled()) {
+    if (isSessionExpired()) {
+      clearExpiredSession();
+      return null;
+    }
+
+    if (!getAccessToken()) {
+      return null;
+    }
   }
   return readStoredUser(STORAGE_KEYS.auth);
 }

@@ -1,7 +1,8 @@
 from functools import lru_cache
 from typing import Literal
+from urllib.parse import urlparse
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
@@ -30,6 +31,10 @@ class Settings(BaseSettings):
     telegram_webhook_url: str | None = None
 
     nlp_model_path: str = "ml/artifacts/category_classifier.joblib"
+
+    gemini_api_key: str | None = None
+    gemini_model: str = "gemini-3.1-flash-lite"
+    gemini_timeout_seconds: int = 10
 
     @field_validator("database_url")
     @classmethod
@@ -67,6 +72,7 @@ class Settings(BaseSettings):
         "telegram_bot_username",
         "telegram_webhook_secret",
         "telegram_webhook_url",
+        "gemini_api_key",
         mode="before",
     )
     @classmethod
@@ -82,6 +88,46 @@ class Settings(BaseSettings):
             normalized = value.strip().lower()
             return normalized or "disabled"
         return value
+
+    @field_validator("gemini_timeout_seconds")
+    @classmethod
+    def validate_gemini_timeout(cls, value: int) -> int:
+        if value <= 0:
+            raise ValueError("GEMINI_TIMEOUT_SECONDS must be positive")
+        return value
+
+    @model_validator(mode="after")
+    def validate_production_telegram(self) -> "Settings":
+        if not self.is_production:
+            return self
+        if self.telegram_mode == "webhook":
+            if not (self.telegram_bot_token and self.telegram_webhook_secret):
+                raise ValueError(
+                    "Production webhook mode requires TELEGRAM_BOT_TOKEN and "
+                    "TELEGRAM_WEBHOOK_SECRET"
+                )
+            if not self.telegram_webhook_url:
+                raise ValueError("Production webhook mode requires TELEGRAM_WEBHOOK_URL")
+            parsed_webhook_url = urlparse(self.telegram_webhook_url)
+            if parsed_webhook_url.scheme != "https" or not parsed_webhook_url.netloc:
+                raise ValueError("TELEGRAM_WEBHOOK_URL must be an absolute HTTPS URL")
+        if self.telegram_mode == "polling" and not self.telegram_bot_token:
+            raise ValueError("Production polling mode requires TELEGRAM_BOT_TOKEN")
+        return self
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment.strip().lower() not in {
+            "development",
+            "local",
+            "test",
+            "testing",
+            "dev",
+        }
+
+    @property
+    def gemini_enabled(self) -> bool:
+        return bool(self.gemini_api_key and self.gemini_model.strip())
 
     @property
     def cors_origin_list(self) -> list[str]:

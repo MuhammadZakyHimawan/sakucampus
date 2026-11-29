@@ -1310,3 +1310,13 @@ Setelah website selesai, urutan pengembangan yang disarankan:
 **Prinsip akhir:** Bangun produk yang sederhana tetapi benar-benar
 bekerja. Jangan mengejar banyak fitur sebelum alur inti SakuCampus
 terbukti berjalan dengan baik.
+
+------------------------------------------------------------------------
+
+## Addendum — Tahap 8
+
+Dokumen asli bersifat **frontend-first** (Tahap 0–7 dengan mock data).
+Lingkup saat ini bergeser ke **backend + integrasi live + UAT (Tahap 8)**:
+frontend terhubung ke API, Telegram/Gemini memakai kredensial nyata,
+webhook tervalidasi, idempotensi, dan checklist penerimaan pengguna.
+Bagian asli tetap dibaca sebagai catatan sejarah, bukan spesifikasi Tahap 8.
