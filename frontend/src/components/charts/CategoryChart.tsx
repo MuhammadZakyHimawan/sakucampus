@@ -31,41 +31,43 @@ export function CategoryChart({
   return (
     <ChartCard title={title} description={description} className={className}>
       {categories.length > 0 ? (
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-          <div className="relative h-56 w-full shrink-0 sm:w-1/2">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={categories}
-                  dataKey="total"
-                  nameKey="category"
-                  innerRadius="58%"
-                  outerRadius="85%"
-                  paddingAngle={2}
-                  stroke="rgb(var(--color-surface))"
-                  strokeWidth={2}
-                  isAnimationActive={false}
-                >
-                  {categories.map((item) => (
-                    <Cell
-                      key={item.category}
-                      fill={getCategoryColor(item.category)}
-                    />
-                  ))}
-                </Pie>
-                <Tooltip
-                  formatter={(value) => formatCurrency(Number(value))}
-                  contentStyle={{
-                    borderRadius: 12,
-                    border: '1px solid rgb(var(--color-border))',
-                    background: 'rgb(var(--color-surface))',
-                    color: 'rgb(var(--color-text-primary))',
-                    fontSize: 12,
-                  }}
-                />
-              </PieChart>
-            </ResponsiveContainer>
-            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+        <div className="flex flex-col items-center gap-6">
+          <div className="flex w-full flex-col items-center gap-2">
+            <div className="relative h-56 w-full max-w-sm">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={categories}
+                    dataKey="total"
+                    nameKey="category"
+                    innerRadius="58%"
+                    outerRadius="85%"
+                    paddingAngle={2}
+                    stroke="rgb(var(--color-surface))"
+                    strokeWidth={2}
+                    isAnimationActive={false}
+                  >
+                    {categories.map((item) => (
+                      <Cell
+                        key={item.category}
+                        fill={getCategoryColor(item.category)}
+                      />
+                    ))}
+                  </Pie>
+                  <Tooltip
+                    formatter={(value) => formatCurrency(Number(value))}
+                    contentStyle={{
+                      borderRadius: 12,
+                      border: '1px solid rgb(var(--color-border))',
+                      background: 'rgb(var(--color-surface))',
+                      color: 'rgb(var(--color-text-primary))',
+                      fontSize: 12,
+                    }}
+                  />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+            <div className="text-center">
               <p className="text-xs text-ink-secondary">Total</p>
               <p className="text-lg font-bold text-ink">
                 {formatCompactCurrency(total)}
@@ -73,7 +75,7 @@ export function CategoryChart({
             </div>
           </div>
 
-          <ul className="flex flex-1 flex-col gap-2.5">
+          <ul className="flex w-full flex-col gap-2.5">
             {categories.map((item) => {
               const percentage =
                 total > 0 ? Math.round((item.total / total) * 100) : 0;
@@ -90,7 +92,10 @@ export function CategoryChart({
                         backgroundColor: getCategoryColor(item.category),
                       }}
                     />
-                    <span className="truncate text-ink-secondary">
+                    <span
+                      className="truncate text-ink-secondary"
+                      title={item.category}
+                    >
                       {item.category}
                     </span>
                   </span>

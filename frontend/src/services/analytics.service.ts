@@ -396,16 +396,10 @@ export async function previewReportPdf(
 ): Promise<string> {
   const { blob, filename } = await fetchReportPdf(params);
   const blobUrl = URL.createObjectURL(blob);
-  const opened = window.open(blobUrl, '_blank', 'noopener,noreferrer');
+  const opened = window.open(blobUrl, '_blank');
 
   if (!opened) {
-    // Fallback bila pop-up diblokir browser: unduh langsung
-    const anchor = document.createElement('a');
-    anchor.href = blobUrl;
-    anchor.download = filename;
-    document.body.appendChild(anchor);
-    anchor.click();
-    document.body.removeChild(anchor);
+    window.location.assign(blobUrl);
   }
 
   window.setTimeout(() => {

@@ -25,7 +25,6 @@ def test_transactions_crud_and_filters(client):
             "type": "expense",
             "category": "Kebutuhan Primer",
             "date": today.isoformat(),
-            "source": "telegram",
             "rawText": "makan ayam geprek 20rb",
             "nlpConfidence": 0.93,
         },
@@ -33,7 +32,7 @@ def test_transactions_crud_and_filters(client):
     assert create_expense.status_code == 201
     tx_expense = create_expense.json()
     assert tx_expense["amount"] == 20000
-    assert tx_expense["source"] == "telegram"
+    assert tx_expense["source"] == "manual"
     assert tx_expense["rawText"] == "makan ayam geprek 20rb"
     assert tx_expense["nlpConfidence"] == 0.93
 
@@ -46,7 +45,6 @@ def test_transactions_crud_and_filters(client):
             "type": "income",
             "category": "Uang Saku",
             "date": yesterday.isoformat(),
-            "source": "manual",
         },
     )
     assert create_income.status_code == 201
@@ -58,7 +56,7 @@ def test_transactions_crud_and_filters(client):
     filtered = client.get(
         "/api/v1/transactions",
         headers=headers,
-        params={"type": "expense", "source": "telegram", "search": "geprek"},
+        params={"type": "expense", "source": "manual", "search": "geprek"},
     )
     assert filtered.status_code == 200
     assert len(filtered.json()) == 1

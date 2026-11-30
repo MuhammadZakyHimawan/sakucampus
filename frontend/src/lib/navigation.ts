@@ -1,11 +1,14 @@
 import {
+  Activity,
   ArrowLeftRight,
   BarChart3,
   Bell,
+  FileText,
   GraduationCap,
   LayoutDashboard,
   Send,
   Settings2,
+  ShieldCheck,
   Target,
   User,
   Wallet,
@@ -56,6 +59,19 @@ export const navGroups: NavGroup[] = [
   },
 ];
 
+export const adminNavItems: NavItem[] = [
+  { label: 'CMS Edukasi', to: '/admin/cms', icon: FileText },
+  { label: 'Monitoring AI', to: '/admin/ai-monitoring', icon: Activity },
+  { label: 'Security Log', to: '/admin/security-log', icon: ShieldCheck },
+];
+
+export function getNavGroups(isAdmin = false): NavGroup[] {
+  if (!isAdmin) {
+    return navGroups;
+  }
+  return [...navGroups, { label: 'Admin', items: adminNavItems }];
+}
+
 export const publicNavItems: PublicNavItem[] = [
   { label: 'Beranda', href: '/#beranda' },
   { label: 'Fitur', href: '/#fitur' },
@@ -64,6 +80,14 @@ export const publicNavItems: PublicNavItem[] = [
 ];
 
 export function findNavLabel(pathname: string): string {
+  const adminMatch = adminNavItems.find(
+    (item) => pathname === item.to || pathname.startsWith(`${item.to}/`),
+  );
+
+  if (adminMatch) {
+    return adminMatch.label;
+  }
+
   for (const group of navGroups) {
     const match = group.items.find(
       (item) => pathname === item.to || pathname.startsWith(`${item.to}/`),

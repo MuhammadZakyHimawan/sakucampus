@@ -30,7 +30,7 @@ class Transaction(TimestampMixin, Base):
         ),
         CheckConstraint("amount > 0", name="transactions_amount_check"),
         CheckConstraint(
-            "type IN ('income', 'expense', 'transfer')",
+            "type IN ('income', 'expense', 'transfer', 'savings')",
             name="transactions_type_check",
         ),
         CheckConstraint(
@@ -39,14 +39,12 @@ class Transaction(TimestampMixin, Base):
         ),
         CheckConstraint(
             "("
-            "type = 'expense' AND category IN ("
-            "'Kebutuhan Primer', 'Gaya Hidup', 'Pendidikan', 'Transportasi', "
-            "'Kesehatan', 'Tagihan', 'Lainnya'"
-            ") OR "
             "type = 'income' AND category IN ("
             "'Uang Saku', 'Beasiswa', 'Gaji/Part-time', 'Hadiah', 'Lainnya'"
             ") OR "
-            "type = 'transfer' AND category = 'Lainnya'"
+            "type = 'expense' AND length(trim(category)) > 0 OR "
+            "type = 'transfer' AND length(trim(category)) > 0 OR "
+            "type = 'savings' AND category = 'Tabungan'"
             ")",
             name="transactions_category_matches_type",
         ),

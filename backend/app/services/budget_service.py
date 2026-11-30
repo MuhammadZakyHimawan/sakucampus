@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.models import Budget
 from app.modules.rule_engine.service import RuleEvaluationResult, evaluate_user_finances
 from app.schemas.budget import BudgetCreate, BudgetUpdate
+from app.services import category_service
 from app.services.errors import ConflictError, ResourceNotFoundError, ValidationDomainError
 
 
@@ -70,6 +71,7 @@ def create_budget_with_evaluation(
     user_id: uuid.UUID,
     payload: BudgetCreate,
 ) -> tuple[Budget, RuleEvaluationResult]:
+    category_service.validate_transaction_category(db, user_id, "expense", payload.category)
     if _has_overlapping_budget(
         db,
         user_id,
@@ -126,6 +128,8 @@ def update_budget_with_evaluation(
 
     if next_end < next_start:
         raise ValidationDomainError("Tanggal selesai tidak boleh sebelum tanggal mulai")
+
+    category_service.validate_transaction_category(db, user_id, "expense", next_category)
 
     if _has_overlapping_budget(
         db,

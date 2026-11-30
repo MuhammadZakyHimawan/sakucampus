@@ -337,7 +337,6 @@ def test_webhook_secret_realtime_web_push_and_unlink(client, db_session, monkeyp
             "type": "expense",
             "category": "Pendidikan",
             "date": today.isoformat(),
-            "source": "manual",
         },
     )
     assert web_tx_res.status_code == 201

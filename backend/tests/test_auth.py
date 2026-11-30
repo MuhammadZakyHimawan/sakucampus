@@ -39,6 +39,7 @@ def test_register_returns_token_and_camel_case_user(client, db_session):
         "initialBalance": 0,
         "minBalance": 0,
         "avatarUrl": None,
+        "isAdmin": False,
     }
 
     user = db_session.scalar(select(User).where(User.email == "andi@example.com"))

@@ -6,12 +6,13 @@ from datetime import date, timedelta
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
-from app.core.categories import TransactionSource, TransactionType, categories_for_type
+from app.core.categories import TransactionSource, TransactionType
 from app.models import Transaction
 from app.modules.rule_engine.service import RuleEvaluationResult, evaluate_user_finances
 from app.schemas.settings import PeriodPreset
 from app.schemas.transaction import TransactionCreate, TransactionUpdate
-from app.services.errors import ResourceNotFoundError, ValidationDomainError
+from app.services import category_service
+from app.services.errors import ResourceNotFoundError
 
 
 def resolve_preset_dates(
@@ -82,7 +83,10 @@ def create_transaction_with_evaluation(
     db: Session,
     user_id: uuid.UUID,
     payload: TransactionCreate,
+    *,
+    source: TransactionSource = "manual",
 ) -> tuple[Transaction, RuleEvaluationResult]:
+    category_service.validate_transaction_category(db, user_id, payload.type, payload.category)
     transaction = Transaction(
         user_id=user_id,
         description=payload.description,
@@ -90,7 +94,7 @@ def create_transaction_with_evaluation(
         type=payload.type,
         category=payload.category,
         date=payload.date,
-        source=payload.source,
+        source=source,
         note=payload.note,
         raw_text=payload.raw_text,
         nlp_confidence=payload.nlp_confidence,
@@ -107,8 +111,10 @@ def create_transaction(
     db: Session,
     user_id: uuid.UUID,
     payload: TransactionCreate,
+    *,
+    source: TransactionSource = "manual",
 ) -> Transaction:
-    transaction, _ = create_transaction_with_evaluation(db, user_id, payload)
+    transaction, _ = create_transaction_with_evaluation(db, user_id, payload, source=source)
     return transaction
 
 
@@ -123,8 +129,7 @@ def update_transaction_with_evaluation(
 
     next_type = updates.get("type", transaction.type)
     next_category = updates.get("category", transaction.category)
-    if next_category not in categories_for_type(next_type):
-        raise ValidationDomainError("Kategori tidak sesuai dengan jenis transaksi")
+    category_service.validate_transaction_category(db, user_id, next_type, next_category)
 
     for field, value in updates.items():
         setattr(transaction, field, value)

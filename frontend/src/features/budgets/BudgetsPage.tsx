@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   CalendarDays,
   Pencil,
@@ -24,7 +24,13 @@ import { useFinanceData } from '@/hooks/finance-data-context';
 import { EXPENSE_CATEGORIES } from '@/lib/categories';
 import { isMockApiEnabled } from '@/lib/config';
 import { NO_BUDGETS_MESSAGE } from '@/lib/constants';
-import type { Budget, BudgetInput, ExpenseCategory } from '@/types';
+import { getExpenseCategories } from '@/services/expense-category.service';
+import type {
+  Budget,
+  BudgetInput,
+  ExpenseCategory,
+  ExpenseCategoryItem,
+} from '@/types';
 import { computeBudgetUsage, getBudgetStatus } from '@/utils/calculations';
 import { formatCurrency } from '@/utils/currency';
 import { formatDate } from '@/utils/date';
@@ -50,6 +56,25 @@ export function BudgetsPage() {
   }>({ open: false, budget: null });
   const [pendingDelete, setPendingDelete] = useState<Budget | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [expenseCategories, setExpenseCategories] = useState<
+    ExpenseCategoryItem[]
+  >([]);
+
+  useEffect(() => {
+    let isActive = true;
+
+    void getExpenseCategories()
+      .then((items) => {
+        if (isActive) {
+          setExpenseCategories(items);
+        }
+      })
+      .catch(() => undefined);
+
+    return () => {
+      isActive = false;
+    };
+  }, []);
 
   const overviewItems = useMemo(
     () =>
@@ -81,13 +106,28 @@ export function BudgetsPage() {
   );
   const totalRemaining = totalLimit - totalUsed;
 
-  // Allow any expense category for different non-overlapping periods!
-  const availableCategories = useMemo<ExpenseCategory[]>(() => {
-    if (formState.budget) {
-      return [formState.budget.category];
+  const availableCategories = useMemo<string[]>(() => {
+    const names = expenseCategories.map((category) => category.name);
+    const current = formState.budget?.category;
+
+    if (current && !names.includes(current)) {
+      return [current, ...names];
     }
-    return EXPENSE_CATEGORIES;
-  }, [formState.budget]);
+
+    return names.length > 0 ? names : [...EXPENSE_CATEGORIES];
+  }, [expenseCategories, formState.budget]);
+
+  const handleCategoryCreated = (category: ExpenseCategoryItem) => {
+    setExpenseCategories((current) =>
+      current.some(
+        (item) =>
+          item.name.toLowerCase() === category.name.toLowerCase() ||
+          (category.id !== null && item.id === category.id),
+      )
+        ? current
+        : [...current, category],
+    );
+  };
 
   const openCreateForm = () => {
     setFormState({ open: true, budget: null });
@@ -289,6 +329,7 @@ export function BudgetsPage() {
           mode={formState.budget ? 'edit' : 'create'}
           availableCategories={availableCategories}
           initialBudget={formState.budget ?? undefined}
+          onCategoryCreated={handleCategoryCreated}
           onSubmit={handleSubmit}
           onCancel={closeForm}
         />

@@ -65,7 +65,7 @@ describe('calculation utilities', () => {
 
     expect(computeGoalProgress(goal)).toBe(55);
     expect(isGoalAchieved(goal)).toBe(false);
-    expect(computeGoalProgress({ ...goal, savedAmount: 1_500_000 })).toBe(100);
+    expect(computeGoalProgress({ ...goal, savedAmount: 1_500_000 })).toBe(150);
     expect(isGoalAchieved({ ...goal, savedAmount: 1_000_000 })).toBe(true);
     expect(computeGoalProgress({ ...goal, targetAmount: 0 })).toBe(0);
   });

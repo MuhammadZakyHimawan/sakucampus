@@ -15,6 +15,8 @@ export const EXPENSE_CATEGORIES: ExpenseCategory[] = [
   'Lainnya',
 ];
 
+export const SAVINGS_CATEGORY = 'Tabungan' as const;
+
 export const INCOME_CATEGORIES: IncomeCategory[] = [
   'Uang Saku',
   'Beasiswa',
@@ -27,6 +29,7 @@ export const TRANSACTION_TYPE_LABELS: Record<TransactionType, string> = {
   income: 'Pemasukan',
   expense: 'Pengeluaran',
   transfer: 'Transfer',
+  savings: 'Tabungan',
 };
 
 export const BUDGET_STATUS_LABELS: Record<BudgetStatus, string> = {

@@ -2,16 +2,20 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
-from typing import Self
+from typing import Annotated, Self
 
-from pydantic import AliasChoices, Field, model_validator
+from pydantic import AliasChoices, Field, StringConstraints, model_validator
 
-from app.core.categories import ExpenseCategory
 from app.schemas.base import CamelModel
+
+CategoryName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=100),
+]
 
 
 class BudgetPayload(CamelModel):
-    category: ExpenseCategory
+    category: CategoryName
     limit: int = Field(gt=0)
     period_start: date
     period_end: date
@@ -28,7 +32,7 @@ class BudgetCreate(BudgetPayload):
 
 
 class BudgetUpdate(CamelModel):
-    category: ExpenseCategory | None = None
+    category: CategoryName | None = None
     limit: int | None = Field(default=None, gt=0)
     period_start: date | None = None
     period_end: date | None = None
@@ -46,7 +50,7 @@ class BudgetUpdate(CamelModel):
 
 class BudgetOut(CamelModel):
     id: uuid.UUID
-    category: ExpenseCategory
+    category: str
     limit: int = Field(
         validation_alias=AliasChoices("limit", "limit_amount"),
         serialization_alias="limit",

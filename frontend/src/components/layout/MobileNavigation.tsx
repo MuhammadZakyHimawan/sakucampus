@@ -6,7 +6,7 @@ import { APP_NAME } from '@/lib/config';
 import { cn } from '@/lib/cn';
 import { useAuth } from '@/features/auth/auth-context';
 import { useLogout } from '@/features/auth/useLogout';
-import { navGroups } from '@/lib/navigation';
+import { getNavGroups } from '@/lib/navigation';
 import { getInitials } from '@/utils/text';
 
 export interface MobileNavigationProps {
@@ -18,6 +18,7 @@ export function MobileNavigation({ open, onClose }: MobileNavigationProps) {
   const { user } = useAuth();
   const logout = useLogout();
   const location = useLocation();
+  const visibleNavGroups = getNavGroups(user?.isAdmin);
 
   useEffect(() => {
     if (!open) {
@@ -83,7 +84,7 @@ export function MobileNavigation({ open, onClose }: MobileNavigationProps) {
           className="flex-1 overflow-y-auto px-3 py-4"
           aria-label="Navigasi aplikasi mobile"
         >
-          {navGroups.map((group) => (
+          {visibleNavGroups.map((group) => (
             <div key={group.label} className="mb-5">
               <p className="px-3 pb-2 text-xs font-semibold uppercase tracking-wide text-ink-secondary">
                 {group.label}

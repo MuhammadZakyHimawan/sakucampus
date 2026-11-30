@@ -1,19 +1,22 @@
 from __future__ import annotations
 
 import html
+import re
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
-from app.models import Transaction, User
-from app.modules.nlp.service import parse_transaction_text
+from app.models import GoalContribution, Transaction, User
+from app.modules.nlp.amount_parser import parse_amount_and_description
+from app.modules.nlp.service import parse_transactions_text
 from app.modules.reports.pdf_generator import ReportPeriodPreset, generate_financial_report_pdf
 from app.modules.rule_engine.metrics import format_rupiah
 from app.modules.rule_engine.service import evaluate_user_finances
 from app.modules.telegram.client import TelegramClientProtocol
 from app.modules.telegram.notifier import format_notification_alert_html
+from app.schemas.goal import GoalContributionCreate
 from app.schemas.transaction import TransactionCreate
 from app.services.analytics_service import (
     format_short_date_id,
@@ -21,11 +24,14 @@ from app.services.analytics_service import (
     group_expenses_by_category,
 )
 from app.services.errors import InvalidTelegramTokenError, TelegramAlreadyLinkedError
-from app.services.goal_service import list_goals
+from app.services.goal_service import (
+    add_contribution_with_evaluation,
+    find_goal_by_name,
+    list_goals,
+)
 from app.services.telegram_service import consume_link_token, get_user_by_telegram_id
 from app.services.transaction_service import (
     create_transaction_with_evaluation,
-    delete_transaction_with_evaluation,
     list_transactions,
 )
 
@@ -69,6 +75,7 @@ def _help_text() -> str:
         "• /ringkasan — Ringkasan arus kas &amp; kategori bulan ini\n"
         "• /budget — Pantau pemakaian anggaran kategori\n"
         "• /goals — Pantau progres target tabungan\n"
+        "• /nabung 100k NamaTarget — Setor tabungan (saldo berkurang)\n"
         "• /pdf — Unduh laporan keuangan PDF (30 hari terakhir)\n"
         "• /batal — Batalkan transaksi Telegram terakhir (&le; 15 menit)\n"
         "• /bantuan — Tampilkan panduan ini"
@@ -333,16 +340,112 @@ async def _handle_batal(
         )
         return
 
-    desc_copy = latest_tx.description
-    amount_copy = latest_tx.amount
-    eval_res = delete_transaction_with_evaluation(db, user.id, latest_tx.id)
+    rows = [latest_tx]
+    if latest_tx.raw_text:
+        rows = list(
+            db.scalars(
+                select(Transaction)
+                .where(
+                    Transaction.user_id == user.id,
+                    Transaction.source == "telegram",
+                    Transaction.raw_text == latest_tx.raw_text,
+                )
+                .order_by(desc(Transaction.created_at))
+            ).all()
+        ) or [latest_tx]
 
+    total = sum(tx.amount for tx in rows)
+    for tx in rows:
+        contribution = db.scalar(
+            select(GoalContribution).where(GoalContribution.transaction_id == tx.id)
+        )
+        if contribution is not None:
+            db.delete(contribution)
+        db.delete(tx)
+    db.commit()
+
+    evaluation = evaluate_user_finances(db, user.id, persist_notifications=True)
+    deleted_line = (
+        f"• Dihapus: {html.escape(latest_tx.description)} ({format_rupiah(latest_tx.amount)})"
+        if len(rows) == 1
+        else f"• Dihapus {len(rows)} transaksi dari pesan terakhir (total {format_rupiah(total)})"
+    )
     await client.send_message(
         chat_id,
         (
             "<b>Transaksi berhasil dibatalkan!</b>\n"
-            f"• Dihapus: {html.escape(desc_copy)} ({format_rupiah(amount_copy)})\n"
-            f"• Saldo Terbaru: <b>{format_rupiah(eval_res.metrics.balance)}</b>"
+            f"{deleted_line}\n"
+            f"• Saldo Terbaru: <b>{format_rupiah(evaluation.metrics.balance)}</b>"
+        ),
+    )
+
+
+async def _handle_savings(
+    db: Session,
+    client: TelegramClientProtocol,
+    user: User,
+    chat_id: int,
+    arg: str,
+) -> None:
+    amount_info = parse_amount_and_description(arg)
+    goals = list_goals(db, user.id)
+    if amount_info.amount is None:
+        await client.send_message(
+            chat_id,
+            (
+                "Nominal setoran belum terbaca.\n\n"
+                "Contoh: <code>/nabung 100k Dana Darurat</code>\n"
+                "Jika belum punya target, buat dulu melalui menu <b>Target Tabungan</b> di Web."
+            ),
+        )
+        return
+
+    requested_name = amount_info.clean_description.strip()
+    goal = None
+    if requested_name and requested_name.lower() != "transaksi":
+        goal = find_goal_by_name(db, user.id, requested_name)
+        if goal is None:
+            lowered = requested_name.lower()
+            for candidate in goals:
+                if lowered in candidate.name.lower():
+                    goal = find_goal_by_name(db, user.id, candidate.name)
+                    break
+    elif len(goals) == 1:
+        goal = find_goal_by_name(db, user.id, goals[0].name)
+
+    if goal is None:
+        options = (
+            "\n".join(f"• {html.escape(item.name)}" for item in goals)
+            or "• <i>Belum ada target</i>"
+        )
+        await client.send_message(
+            chat_id,
+            (
+                "Target tabungan belum dipilih. Gunakan format:\n"
+                "<code>/nabung 100k NamaTarget</code>\n\n"
+                f"Target kamu:\n{options}"
+            ),
+        )
+        return
+
+    goal_out, evaluation = add_contribution_with_evaluation(
+        db,
+        user.id,
+        goal.id,
+        GoalContributionCreate(amount=amount_info.amount, note=arg[:500]),
+        source="telegram",
+    )
+    pct = round((goal_out.saved_amount / goal_out.target_amount) * 100)
+    await client.send_message(
+        chat_id,
+        (
+            "<b>Setoran tabungan tercatat!</b>\n"
+            f"• Target: <b>{html.escape(goal_out.name)}</b>\n"
+            f"• Setoran: <b>{format_rupiah(amount_info.amount)}</b>\n"
+            f"• Progres: <b>{pct}%</b> ({format_rupiah(goal_out.saved_amount)} / "
+            f"{format_rupiah(goal_out.target_amount)})\n"
+            f"• Saldo Berjalan: <b>{format_rupiah(evaluation.metrics.balance)}</b>\n\n"
+            "<i>Saldo berkurang dan progres target bertambah. Ketik /batal untuk membatalkan.</i>"
         ),
     )
 
@@ -354,44 +457,49 @@ async def _handle_natural_transaction(
     chat_id: int,
     raw_text: str,
 ) -> None:
-    parsed = parse_transaction_text(raw_text)
-    if parsed.amount is None:
+    parsed_items = parse_transactions_text(raw_text)
+    if not parsed_items or any(item.amount is None for item in parsed_items):
         await client.send_message(
             chat_id,
             (
                 "Maaf, nominal transaksi belum terbaca dari pesanmu.\n\n"
                 "Coba sertakan angka nominal seperti contoh berikut:\n"
                 "• <code>makan ayam geprek 20rb</code>\n"
-                "• <code>kiriman ortu 500k</code>\n"
-                "• <code>bayar kos 850.000</code>"
+                "• <code>kiriman uang saku 500k</code>\n"
+                "• <code>bayar kos 850.000</code>\n"
+                "• <code>membeli ketoprak 22k, minuman 4k</code>"
             ),
         )
         return
 
-    payload = TransactionCreate(
-        description=parsed.description,
-        amount=parsed.amount,
-        type=parsed.type,
-        category=parsed.category,
-        date=date.today(),
-        source="telegram",
-        raw_text=raw_text,
-        nlp_confidence=parsed.confidence,
-    )
-    tx, evaluation = create_transaction_with_evaluation(db, user.id, payload)
+    created: list[tuple[object, object]] = []
+    evaluation = None
+    for parsed in parsed_items:
+        payload = TransactionCreate(
+            description=parsed.description,
+            amount=parsed.amount,
+            type=parsed.type,
+            category=parsed.category,
+            date=parsed.date or date.today(),
+            raw_text=raw_text,
+            nlp_confidence=parsed.confidence,
+        )
+        tx, evaluation = create_transaction_with_evaluation(db, user.id, payload, source="telegram")
+        created.append((tx, parsed))
 
-    conf_pct = round(parsed.confidence * 100)
-    lines = [
-        "<b>Transaksi Tercatat!</b>",
-        f"• Deskripsi: <b>{html.escape(tx.description)}</b>",
-        f"• Nominal: <b>{format_rupiah(tx.amount)}</b>",
-        f"• Jenis: {_TYPE_LABEL.get(tx.type, tx.type)}",
-        f"• Kategori: {html.escape(tx.category)} <i>(keyakinan {conf_pct}%)</i>",
-        f"• Saldo Berjalan: <b>{format_rupiah(evaluation.metrics.balance)}</b>",
-    ]
-    if parsed.needs_confirmation:
+    lines = ["<b>Transaksi Tercatat!</b>"]
+    for index, (tx, parsed) in enumerate(created, start=1):
+        prefix = f"{index}. " if len(created) > 1 else "• "
+        conf_pct = round(parsed.confidence * 100)
+        lines.append(f"{prefix}<b>{html.escape(tx.description)}</b>")
         lines.append(
-            "<i>Catatan: Keyakinan kategori cukup rendah, "
+            f"   {format_rupiah(tx.amount)} · {_TYPE_LABEL.get(tx.type, tx.type)} · "
+            f"{html.escape(tx.category)} <i>({conf_pct}%)</i> · {tx.date.isoformat()}"
+        )
+    lines.append(f"\n• Saldo Berjalan: <b>{format_rupiah(evaluation.metrics.balance)}</b>")
+    if any(item[1].needs_confirmation for item in created):
+        lines.append(
+            "<i>Catatan: Sebagian kategori memiliki keyakinan rendah, "
             "kamu dapat menyesuaikannya di Web bila perlu.</i>"
         )
     lines.append("\n<i>Ketik /batal dalam 15 menit jika pencatatan keliru.</i>")
@@ -480,6 +588,8 @@ async def handle_telegram_update(
             await _handle_budget(db, client, user, chat_id)
         elif cmd_token == "/goals":
             await _handle_goals(db, client, user, chat_id)
+        elif cmd_token == "/nabung":
+            await _handle_savings(db, client, user, chat_id, arg)
         elif cmd_token == "/pdf":
             await _handle_pdf(db, client, user, chat_id, arg)
         elif cmd_token == "/batal":
@@ -504,5 +614,8 @@ async def handle_telegram_update(
         user.telegram_chat_id = chat_id
         db.commit()
 
-    await _handle_natural_transaction(db, client, user, chat_id, stripped)
+    if re.match(r"^\s*nabung\b", stripped, re.IGNORECASE):
+        await _handle_savings(db, client, user, chat_id, stripped[len("nabung") :].strip())
+    else:
+        await _handle_natural_transaction(db, client, user, chat_id, stripped)
     return True

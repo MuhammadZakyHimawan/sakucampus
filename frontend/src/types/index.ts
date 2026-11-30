@@ -1,4 +1,4 @@
-export type TransactionType = 'income' | 'expense' | 'transfer';
+export type TransactionType = 'income' | 'expense' | 'transfer' | 'savings';
 export type TransactionSource = 'manual' | 'telegram';
 
 export type ExpenseCategory =
@@ -17,7 +17,10 @@ export type IncomeCategory =
   | 'Hadiah'
   | 'Lainnya';
 
-export type TransactionCategory = ExpenseCategory | IncomeCategory;
+export type TransactionCategory =
+  | ExpenseCategory
+  | IncomeCategory
+  | (string & {});
 export type BudgetStatus = 'safe' | 'warning' | 'exceeded';
 export type NotificationType = 'budget' | 'balance' | 'goal' | 'info';
 export type NotificationSeverity = 'normal' | 'warning' | 'critical';
@@ -34,6 +37,7 @@ export interface User {
   initialBalance: number;
   minBalance: number;
   avatarUrl?: string | null;
+  isAdmin?: boolean;
 }
 
 export interface AuthSessionResponse {
@@ -73,7 +77,6 @@ export interface TransactionInput {
   type: TransactionType;
   category: TransactionCategory;
   date: string;
-  source: TransactionSource;
   note?: string;
 }
 
@@ -129,13 +132,111 @@ export interface RuleAlert {
   link: string;
 }
 
+export interface ExpenseCategoryItem {
+  id: string | null;
+  name: string;
+  isDefault: boolean;
+}
+
 export interface EducationArticle {
   id: string;
   title: string;
-  category: string;
-  excerpt: string;
-  content: string;
-  readMinutes: number;
+  linkUrl: string;
+  imageUrl?: string | null;
+  tags: string[];
+  isPublished: boolean;
+  publishedAt?: string | null;
+  createdAt: string;
+}
+
+export interface EducationArticleInput {
+  title: string;
+  linkUrl: string;
+  imageUrl?: string | null;
+  tags: string[];
+  isPublished: boolean;
+}
+
+export type AiSource = 'gemini' | 'nlp_local';
+export type AiOperation = 'gemini_test' | 'nlp_parse' | 'nlp_fallback';
+export type AiStatus = 'success' | 'failure';
+export type SecurityEvent = 'login_success' | 'login_failed' | 'logout';
+export type SecurityStatus = 'success' | 'failure';
+
+export interface AiUsageGroup {
+  key: string;
+  requests: number;
+  successRate: number;
+  tokens: number;
+  estimatedCost: number;
+}
+
+export interface AiMonitoringSummary {
+  totalRequests: number;
+  successfulRequests: number;
+  failedRequests: number;
+  successRate: number;
+  totalTokensIn: number;
+  totalTokensOut: number;
+  totalTokens: number;
+  estimatedCost: number;
+  bySource: AiUsageGroup[];
+  byModel: AiUsageGroup[];
+}
+
+export interface AiUsageLog {
+  id: string;
+  createdAt: string;
+  source: AiSource;
+  operation: AiOperation;
+  modelName: string;
+  actorEmail?: string | null;
+  success: boolean;
+  tokensIn: number;
+  tokensOut: number;
+  estimatedCost: number;
+  errorType?: string | null;
+}
+
+export interface AiMonitoringLogs {
+  items: AiUsageLog[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface GeminiTestResult {
+  text: string;
+  model: string;
+  tokensIn: number;
+  tokensOut: number;
+  estimatedCost: number;
+}
+
+export interface SecurityLog {
+  id: string;
+  createdAt: string;
+  event: SecurityEvent;
+  status: SecurityStatus;
+  actorEmail?: string | null;
+  targetEmail?: string | null;
+  ipAddress?: string | null;
+  device?: string | null;
+  failureReason?: string | null;
+}
+
+export interface SecuritySummary {
+  totalEvents: number;
+  successCount: number;
+  failureCount: number;
+  failedLoginCount: number;
+}
+
+export interface SecurityLogs {
+  items: SecurityLog[];
+  total: number;
+  limit: number;
+  offset: number;
 }
 
 export interface FinanceSettings {

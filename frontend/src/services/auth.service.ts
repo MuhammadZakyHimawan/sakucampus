@@ -39,7 +39,7 @@ function parseStoredUser(stored: string | null): User | null {
       return null;
     }
 
-    return {
+    const user: User = {
       id: parsed.id,
       name: parsed.name,
       email: parsed.email,
@@ -48,8 +48,14 @@ function parseStoredUser(stored: string | null): User | null {
         typeof parsed.initialBalance === 'number' ? parsed.initialBalance : 0,
       minBalance:
         typeof parsed.minBalance === 'number' ? parsed.minBalance : 0,
-      avatarUrl: parsed.avatarUrl ?? undefined,
+      isAdmin: parsed.isAdmin ?? false,
     };
+
+    if (parsed.avatarUrl != null) {
+      user.avatarUrl = parsed.avatarUrl;
+    }
+
+    return user;
   } catch {
     return null;
   }
@@ -146,6 +152,7 @@ export async function register(input: RegisterInput): Promise<User> {
     currency: DEFAULT_CURRENCY,
     initialBalance: 0,
     minBalance: 0,
+    isAdmin: false,
   };
 
   persistSessionUser(registeredUser);

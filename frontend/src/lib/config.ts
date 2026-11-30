@@ -22,4 +22,6 @@ export const STORAGE_KEYS = {
   goals: 'sakucampus.goals.v1',
   notifications: 'sakucampus.notifications.v1',
   telegram: 'sakucampus.telegram.v1',
+  expenseCategories: 'sakucampus.expenseCategories.v1',
+  education: 'sakucampus.education.v1',
 } as const;

@@ -32,7 +32,8 @@ export function computeBalance(
   return (
     initialBalance +
     getTotalByType(transactions, 'income') -
-    getTotalByType(transactions, 'expense')
+    getTotalByType(transactions, 'expense') -
+    getTotalByType(transactions, 'savings')
   );
 }
 
@@ -41,10 +42,7 @@ export function computeGoalProgress(goal: Goal): number {
     return 0;
   }
 
-  return Math.min(
-    100,
-    Math.round((goal.savedAmount / goal.targetAmount) * 100),
-  );
+  return Math.round((goal.savedAmount / goal.targetAmount) * 100);
 }
 
 export function isGoalAchieved(goal: Goal): boolean {

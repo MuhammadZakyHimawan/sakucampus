@@ -75,6 +75,21 @@ const FinanceSettingsPage = lazy(() =>
     default: module.FinanceSettingsPage,
   })),
 );
+const AdminCmsPage = lazy(() =>
+  import('@/features/admin/AdminCmsPage').then((module) => ({
+    default: module.AdminCmsPage,
+  })),
+);
+const AdminAiMonitoringPage = lazy(() =>
+  import('@/features/admin/AdminAiMonitoringPage').then((module) => ({
+    default: module.AdminAiMonitoringPage,
+  })),
+);
+const AdminSecurityLogPage = lazy(() =>
+  import('@/features/admin/AdminSecurityLogPage').then((module) => ({
+    default: module.AdminSecurityLogPage,
+  })),
+);
 
 export const appRoutes: RouteObject[] = [
   {
@@ -99,6 +114,9 @@ export const appRoutes: RouteObject[] = [
           { path: '/reports', element: <ReportsPage /> },
           { path: '/notifications', element: <NotificationsPage /> },
           { path: '/education', element: <EducationPage /> },
+          { path: '/admin/cms', element: <AdminCmsPage /> },
+          { path: '/admin/ai-monitoring', element: <AdminAiMonitoringPage /> },
+          { path: '/admin/security-log', element: <AdminSecurityLogPage /> },
           { path: '/settings/profile', element: <ProfilePage /> },
           { path: '/settings/telegram', element: <TelegramSettingsPage /> },
           { path: '/settings/finance', element: <FinanceSettingsPage /> },

@@ -136,6 +136,11 @@ _KEYWORD_RULES: list[tuple[TransactionType, ExpenseCategory | IncomeCategory, tu
     ),
     (
         "expense",
+        "Lainnya",
+        ("hotwheel", "mainan", "boneka", "koleksi", "kayak"),
+    ),
+    (
+        "expense",
         "Kebutuhan Primer",
         (
             "makan",
@@ -180,6 +185,25 @@ def clear_classifier_cache() -> None:
     _load_artifact_cached.cache_clear()
 
 
+def _high_precision_override(preprocessed: str) -> ClassificationResult | None:
+    overrides: list[tuple[tuple[str, ...], TransactionType, ExpenseCategory | IncomeCategory]] = [
+        (
+            ("biaya transport", "bayar transport", "tarif transport", "ongkos", "ongkir"),
+            "expense",
+            "Transportasi",
+        ),
+    ]
+    for phrases, tx_type, category in overrides:
+        if any(phrase in preprocessed for phrase in phrases):
+            return ClassificationResult(
+                tx_type=tx_type,
+                category=category,
+                confidence=0.92,
+                model_name="KeywordOverride",
+            )
+    return None
+
+
 def _fallback_keyword_classify(preprocessed: str) -> ClassificationResult:
     padded = f" {preprocessed} "
     for tx_type, category, keywords in _KEYWORD_RULES:
@@ -212,6 +236,10 @@ def classify_text(
             confidence=0.0,
             model_name="EmptyInputFallback",
         )
+
+    override = _high_precision_override(preprocessed)
+    if override is not None:
+        return override
 
     resolved = resolve_model_path(model_path)
     bundle = _load_artifact_cached(str(resolved))

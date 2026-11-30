@@ -4,12 +4,13 @@ import { APP_NAME } from '@/lib/config';
 import { cn } from '@/lib/cn';
 import { useAuth } from '@/features/auth/auth-context';
 import { useLogout } from '@/features/auth/useLogout';
-import { navGroups } from '@/lib/navigation';
+import { getNavGroups } from '@/lib/navigation';
 import { getInitials } from '@/utils/text';
 
 export function AppSidebar() {
   const { user } = useAuth();
   const logout = useLogout();
+  const visibleNavGroups = getNavGroups(user?.isAdmin);
 
   return (
     <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-border bg-surface lg:flex">
@@ -24,7 +25,7 @@ export function AppSidebar() {
         className="flex-1 overflow-y-auto px-3 py-4"
         aria-label="Navigasi aplikasi"
       >
-        {navGroups.map((group) => (
+        {visibleNavGroups.map((group) => (
           <div key={group.label} className="mb-5">
             <p className="px-3 pb-2 text-xs font-semibold uppercase tracking-wide text-ink-secondary">
               {group.label}

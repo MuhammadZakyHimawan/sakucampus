@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 1440
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    admin_emails: str = ""
 
     telegram_bot_token: str | None = None
     telegram_bot_username: str | None = None
@@ -30,6 +31,13 @@ class Settings(BaseSettings):
     telegram_webhook_url: str | None = None
 
     nlp_model_path: str = "ml/artifacts/category_classifier.joblib"
+    gemini_api_key: str | None = None
+    gemini_model: str = "gemini-flash-lite-latest"
+    gemini_input_cost_per_1m: float = 0.0
+    gemini_output_cost_per_1m: float = 0.0
+    nlp_gemini_fallback_confidence: float = 0.55
+    security_log_retention_days: int = 90
+    trusted_proxies: str = ""
 
     @field_validator("database_url")
     @classmethod
@@ -67,6 +75,7 @@ class Settings(BaseSettings):
         "telegram_bot_username",
         "telegram_webhook_secret",
         "telegram_webhook_url",
+        "gemini_api_key",
         mode="before",
     )
     @classmethod
@@ -83,9 +92,46 @@ class Settings(BaseSettings):
             return normalized or "disabled"
         return value
 
+    @field_validator("gemini_model", mode="before")
+    @classmethod
+    def normalize_gemini_model(cls, value: object) -> object:
+        if isinstance(value, str):
+            normalized = value.strip()
+            return normalized or "gemini-flash-lite-latest"
+        return value
+
+    @field_validator("gemini_input_cost_per_1m", "gemini_output_cost_per_1m")
+    @classmethod
+    def validate_non_negative_cost(cls, value: float) -> float:
+        if value < 0:
+            raise ValueError("Biaya token Gemini tidak boleh negatif")
+        return value
+
+    @field_validator("nlp_gemini_fallback_confidence")
+    @classmethod
+    def validate_fallback_confidence(cls, value: float) -> float:
+        if not 0.0 <= value <= 1.0:
+            raise ValueError("NLP_GEMINI_FALLBACK_CONFIDENCE harus antara 0 dan 1")
+        return value
+
+    @field_validator("security_log_retention_days")
+    @classmethod
+    def validate_retention_days(cls, value: int) -> int:
+        if value <= 0:
+            raise ValueError("SECURITY_LOG_RETENTION_DAYS harus positif")
+        return value
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def admin_email_set(self) -> set[str]:
+        return {email.strip().lower() for email in self.admin_emails.split(",") if email.strip()}
+
+    @property
+    def trusted_proxy_set(self) -> set[str]:
+        return {host.strip() for host in self.trusted_proxies.split(",") if host.strip()}
 
     @property
     def effective_telegram_mode(self) -> TelegramMode:

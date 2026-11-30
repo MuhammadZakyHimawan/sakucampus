@@ -62,11 +62,17 @@ def create_transaction(
     current_user: CurrentUser,
     db: DbSession,
 ) -> TransactionOut:
-    item, eval_res = transaction_service.create_transaction_with_evaluation(
-        db,
-        current_user.id,
-        payload,
-    )
+    try:
+        item, eval_res = transaction_service.create_transaction_with_evaluation(
+            db,
+            current_user.id,
+            payload,
+        )
+    except ValidationDomainError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
     if eval_res.new_notifications:
         background_tasks.add_task(
             dispatch_notifications_to_telegram,

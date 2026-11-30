@@ -17,10 +17,10 @@ describe('education service', () => {
         (article) =>
           article.id &&
           article.title &&
-          article.category &&
-          article.excerpt &&
-          article.content &&
-          article.readMinutes > 0,
+          article.linkUrl &&
+          Array.isArray(article.tags) &&
+          typeof article.isPublished === 'boolean' &&
+          article.createdAt.length > 0,
       ),
     ).toBe(true);
   });
@@ -47,11 +47,11 @@ describe('education service', () => {
     const articles = await getEducationArticles();
     const budgetArticles = filterEducationArticles(articles, {
       query: '',
-      category: 'Budgeting',
+      category: 'Anggaran',
     });
 
     expect(budgetArticles).toHaveLength(1);
-    expect(budgetArticles[0].category).toBe('Budgeting');
+    expect(budgetArticles[0].tags).toContain('Anggaran');
 
     const searchResults = filterEducationArticles(articles, {
       query: 'DANA DARURAT',
@@ -61,7 +61,7 @@ describe('education service', () => {
     expect(searchResults.length).toBeGreaterThan(0);
     expect(
       searchResults.every((article) =>
-        `${article.title} ${article.excerpt} ${article.category}`
+        `${article.title} ${article.tags.join(' ')}`
           .toLowerCase()
           .includes('dana darurat'),
       ),

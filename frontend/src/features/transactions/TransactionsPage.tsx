@@ -225,7 +225,6 @@ export function TransactionsPage() {
       type: values.type,
       category: values.category as TransactionCategory,
       date: values.date,
-      source: values.source,
       note: values.note?.trim() !== '' ? values.note?.trim() : undefined,
     };
 

@@ -44,7 +44,7 @@ class FinanceSettingsUpdate(CamelModel):
 class ProfileUpdate(CamelModel):
     name: Name | None = None
     email: EmailStr | None = None
-    avatar_url: str | None = Field(default=None, max_length=1000)
+    avatar_url: str | None = Field(default=None, max_length=2_000_000)
 
     @field_validator("email")
     @classmethod

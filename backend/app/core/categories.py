@@ -1,7 +1,8 @@
 from typing import Literal, get_args
 
-TransactionType = Literal["income", "expense", "transfer"]
+TransactionType = Literal["income", "expense", "transfer", "savings"]
 TransactionSource = Literal["manual", "telegram"]
+SavingsCategory = Literal["Tabungan"]
 
 ExpenseCategory = Literal[
     "Kebutuhan Primer",
@@ -25,6 +26,7 @@ TRANSACTION_TYPES: tuple[TransactionType, ...] = get_args(TransactionType)
 TRANSACTION_SOURCES: tuple[TransactionSource, ...] = get_args(TransactionSource)
 EXPENSE_CATEGORIES: tuple[ExpenseCategory, ...] = get_args(ExpenseCategory)
 INCOME_CATEGORIES: tuple[IncomeCategory, ...] = get_args(IncomeCategory)
+SAVINGS_CATEGORIES: tuple[SavingsCategory, ...] = get_args(SavingsCategory)
 
 
 def categories_for_type(transaction_type: TransactionType) -> tuple[str, ...]:
@@ -32,6 +34,8 @@ def categories_for_type(transaction_type: TransactionType) -> tuple[str, ...]:
         return EXPENSE_CATEGORIES
     if transaction_type == "income":
         return INCOME_CATEGORIES
+    if transaction_type == "savings":
+        return SAVINGS_CATEGORIES
     return ("Lainnya",)
 
 

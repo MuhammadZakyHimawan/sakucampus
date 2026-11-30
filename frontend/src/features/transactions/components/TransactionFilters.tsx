@@ -57,13 +57,9 @@ export function TransactionFilters({
   return (
     <Card className="p-4">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
-        <div className="relative lg:col-span-2">
-          <Search
-            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-secondary"
-            aria-hidden="true"
-          />
+        <div className="lg:col-span-2">
           <Input
-            className="pl-9"
+            leadingIcon={<Search className="h-4 w-4" />}
             label="Cari transaksi"
             placeholder="cth. kopi, kos, uang saku"
             value={values.search}

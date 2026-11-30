@@ -12,4 +12,5 @@ export const DEMO_USER: User = {
   currency: 'IDR',
   initialBalance: 1_000_000,
   minBalance: 250_000,
+  isAdmin: false,
 };

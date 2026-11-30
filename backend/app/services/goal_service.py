@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date
 
 from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
-from app.models import Goal, GoalContribution
+from app.core.categories import TransactionSource
+from app.models import Goal, GoalContribution, Transaction
 from app.schemas.goal import GoalContributionCreate, GoalCreate, GoalOut, GoalUpdate
 from app.services.errors import ResourceNotFoundError
 
@@ -24,6 +26,16 @@ def _get_goal_model(
     if goal is None:
         raise ResourceNotFoundError("Target tabungan tidak ditemukan")
     return goal
+
+
+def find_goal_by_name(db: Session, user_id: uuid.UUID, name: str) -> Goal | None:
+    normalized = name.strip().lower()
+    return db.scalar(
+        select(Goal).where(
+            Goal.user_id == user_id,
+            func.lower(Goal.name) == normalized,
+        )
+    )
 
 
 def list_goals(db: Session, user_id: uuid.UUID) -> list[GoalOut]:
@@ -147,12 +159,28 @@ def add_contribution_with_evaluation(
     user_id: uuid.UUID,
     goal_id: uuid.UUID,
     payload: GoalContributionCreate,
+    *,
+    source: TransactionSource = "manual",
 ) -> tuple[GoalOut, object]:
     goal = _get_goal_model(db, user_id, goal_id)
+    transaction = Transaction(
+        user_id=user_id,
+        description=f"Menabung: {goal.name}",
+        amount=payload.amount,
+        type="savings",
+        category="Tabungan",
+        date=date.today(),
+        source=source,
+        note=payload.note if payload.note else None,
+    )
+    db.add(transaction)
+    db.flush()
+
     contribution = GoalContribution(
         goal_id=goal.id,
         amount=payload.amount,
         note=payload.note if payload.note else None,
+        transaction_id=transaction.id,
     )
     db.add(contribution)
     db.commit()
@@ -168,8 +196,10 @@ def add_contribution(
     user_id: uuid.UUID,
     goal_id: uuid.UUID,
     payload: GoalContributionCreate,
+    *,
+    source: TransactionSource = "manual",
 ) -> GoalOut:
-    goal_out, _ = add_contribution_with_evaluation(db, user_id, goal_id, payload)
+    goal_out, _ = add_contribution_with_evaluation(db, user_id, goal_id, payload, source=source)
     return goal_out
 
 

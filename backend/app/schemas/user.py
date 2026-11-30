@@ -11,3 +11,4 @@ class UserOut(CamelModel):
     initial_balance: int
     min_balance: int
     avatar_url: str | None = None
+    is_admin: bool = False

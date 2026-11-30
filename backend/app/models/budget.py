@@ -23,10 +23,7 @@ class Budget(TimestampMixin, Base):
     __tablename__ = "budgets"
     __table_args__ = (
         CheckConstraint(
-            "category IN ("
-            "'Kebutuhan Primer', 'Gaya Hidup', 'Pendidikan', 'Transportasi', "
-            "'Kesehatan', 'Tagihan', 'Lainnya'"
-            ")",
+            "length(trim(category)) > 0",
             name="budgets_category_check",
         ),
         CheckConstraint("limit_amount > 0", name="budgets_limit_amount_check"),

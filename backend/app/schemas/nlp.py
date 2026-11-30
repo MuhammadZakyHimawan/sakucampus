@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date as date_type
 from typing import Annotated, Any
 
 from pydantic import Field, StringConstraints
@@ -26,6 +27,7 @@ class NlpParseResponse(CamelModel):
     confidence: float = Field(ge=0.0, le=1.0)
     needs_confirmation: bool
     model_name: str
+    date: date_type | None = None
 
 
 class ClassMetricOut(CamelModel):

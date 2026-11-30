@@ -2,6 +2,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.dependencies import is_admin_user
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models import FinanceSettings, User
 from app.schemas.auth import AuthResponse, RegisterRequest
@@ -34,6 +35,7 @@ def build_user_out(db: Session, user: User) -> UserOut:
         initial_balance=settings.initial_balance if settings else 0,
         min_balance=settings.min_balance if settings else 0,
         avatar_url=user.avatar_url,
+        is_admin=is_admin_user(user),
     )
 
 

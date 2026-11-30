@@ -1,4 +1,4 @@
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight } from 'lucide-react';
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, PiggyBank } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { BadgeVariant } from '@/components/ui/Badge';
 import type { TransactionType } from '@/types';
@@ -33,5 +33,12 @@ export const TRANSACTION_VISUALS: Record<TransactionType, TransactionVisual> =
       amount: 'text-info',
       prefix: '',
       badge: 'info',
+    },
+    savings: {
+      icon: PiggyBank,
+      iconContainer: 'bg-warning/10 text-warning',
+      amount: 'text-warning',
+      prefix: '-',
+      badge: 'warning',
     },
   };

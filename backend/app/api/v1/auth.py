@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.core.dependencies import get_current_user
@@ -9,6 +9,7 @@ from app.models import User
 from app.schemas.auth import AuthResponse, LoginRequest, RegisterRequest
 from app.schemas.settings import ChangePasswordRequest
 from app.schemas.user import UserOut
+from app.services import security_log_service
 from app.services.auth_service import (
     authenticate_user,
     build_auth_response,
@@ -38,15 +39,31 @@ def register(payload: RegisterRequest, db: DbSession) -> AuthResponse:
 
 
 @router.post("/login", response_model=AuthResponse)
-def login(payload: LoginRequest, db: DbSession) -> AuthResponse:
-    user = authenticate_user(db, payload.email, payload.password)
+def login(payload: LoginRequest, request: Request, db: DbSession) -> AuthResponse:
+    target_email = payload.email.strip().lower()
+    user = authenticate_user(db, target_email, payload.password)
     if user is None:
+        security_log_service.record_event(
+            db,
+            event="login_failed",
+            request=request,
+            target_email=target_email,
+            failure_reason="invalid_credentials",
+        )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Email atau password salah",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    security_log_service.record_event(
+        db,
+        event="login_success",
+        request=request,
+        actor_user_id=user.id,
+        actor_email=user.email,
+        target_email=target_email,
+    )
     return build_auth_response(db, user)
 
 
@@ -56,7 +73,15 @@ def me(current_user: CurrentUser, db: DbSession) -> UserOut:
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-def logout(_current_user: CurrentUser) -> Response:
+def logout(current_user: CurrentUser, request: Request, db: DbSession) -> Response:
+    security_log_service.record_event(
+        db,
+        event="logout",
+        request=request,
+        actor_user_id=current_user.id,
+        actor_email=current_user.email,
+        target_email=current_user.email,
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

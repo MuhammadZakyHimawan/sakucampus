@@ -1,7 +1,6 @@
-import { EXPENSE_CATEGORIES, INCOME_CATEGORIES } from '@/lib/categories';
+import { INCOME_CATEGORIES, SAVINGS_CATEGORY } from '@/lib/categories';
 import { isMockApiEnabled } from '@/lib/config';
 import type {
-  ExpenseCategory,
   IncomeCategory,
   PeriodPreset,
   Transaction,
@@ -32,14 +31,18 @@ function wait(milliseconds: number): Promise<void> {
 
 function isCategoryValidForType(input: TransactionInput): boolean {
   if (input.type === 'expense') {
-    return EXPENSE_CATEGORIES.includes(input.category as ExpenseCategory);
+    return input.category.trim().length > 0;
   }
 
   if (input.type === 'income') {
     return INCOME_CATEGORIES.includes(input.category as IncomeCategory);
   }
 
-  return input.category === 'Lainnya';
+  if (input.type === 'savings') {
+    return input.category.trim() === SAVINGS_CATEGORY;
+  }
+
+  return input.category.trim() === 'Lainnya';
 }
 
 function validateTransactionInput(input: TransactionInput): void {
@@ -96,9 +99,8 @@ export async function createTransaction(
         description: input.description.trim(),
         amount: input.amount,
         type: input.type,
-        category: input.category,
+        category: input.category.trim(),
         date: input.date,
-        source: input.source,
         note: input.note?.trim() ? input.note.trim() : null,
       },
     });
@@ -112,9 +114,9 @@ export async function createTransaction(
     description: input.description.trim(),
     amount: input.amount,
     type: input.type,
-    category: input.category,
+    category: input.category.trim(),
     date: input.date,
-    source: input.source,
+    source: 'manual',
     note: input.note?.trim() ? input.note.trim() : undefined,
   };
   const transactions = [transaction, ...dataset.transactions];
@@ -137,9 +139,8 @@ export async function updateTransaction(
         description: input.description.trim(),
         amount: input.amount,
         type: input.type,
-        category: input.category,
+        category: input.category.trim(),
         date: input.date,
-        source: input.source,
         note: input.note?.trim() ? input.note.trim() : null,
       },
     });
@@ -160,6 +161,7 @@ export async function updateTransaction(
     ...dataset.transactions[index],
     ...input,
     description: input.description.trim(),
+    category: input.category.trim(),
     note: input.note?.trim() ? input.note.trim() : undefined,
   };
   const transactions = [...dataset.transactions];

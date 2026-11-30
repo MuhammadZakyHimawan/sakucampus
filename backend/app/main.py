@@ -1,5 +1,5 @@
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, status
@@ -10,9 +10,10 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.router import api_router
 from app.config import get_settings
-from app.database import get_db
+from app.database import get_db, get_session_factory
 from app.modules.telegram.client import get_telegram_client
 from app.modules.telegram.poller import TelegramPoller
+from app.services import security_log_service
 
 settings = get_settings()
 
@@ -22,6 +23,9 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     active_settings = get_settings()
     mode = active_settings.effective_telegram_mode
     poller: TelegramPoller | None = None
+
+    with get_session_factory()() as db, suppress(SQLAlchemyError):
+        security_log_service.cleanup_old_logs(db)
 
     if mode == "polling":
         poller = TelegramPoller()

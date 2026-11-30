@@ -113,10 +113,10 @@ def calculate_financial_metrics(
     remaining_days_inclusive = max(1, days_after_today + 1)
     is_month_end_window = days_after_today <= 2  # Last 3 days of the month
 
-    # Transfers are strictly excluded from income and expense calculations
     total_income_all = sum(tx.amount for tx in all_transactions if tx.type == "income")
     total_expense_all = sum(tx.amount for tx in all_transactions if tx.type == "expense")
-    balance = settings.initial_balance + total_income_all - total_expense_all
+    total_savings_all = sum(tx.amount for tx in all_transactions if tx.type == "savings")
+    balance = settings.initial_balance + total_income_all - total_expense_all - total_savings_all
 
     period_txs = [tx for tx in all_transactions if eval_start <= tx.date <= eval_end]
     period_income = sum(tx.amount for tx in period_txs if tx.type == "income")
@@ -174,9 +174,7 @@ def calculate_financial_metrics(
             else 0.0
         )
         pct_int = (
-            min(100, round((goal.saved_amount / goal.target_amount) * 100))
-            if goal.target_amount > 0
-            else 0
+            round((goal.saved_amount / goal.target_amount) * 100) if goal.target_amount > 0 else 0
         )
         goal_progresses.append(
             GoalProgressMetric(

@@ -45,6 +45,7 @@ def _already_notified(
     stmt = select(Notification.id).where(
         Notification.user_id == user_id,
         Notification.rule_code == finding.dedup_key,
+        Notification.message == finding.message,
     )
     if finding.dedup_scope == "daily":
         day_start = datetime.combine(reference_date, time.min, tzinfo=UTC)

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { EXPENSE_CATEGORIES, INCOME_CATEGORIES } from '@/lib/categories';
+import { INCOME_CATEGORIES, SAVINGS_CATEGORY } from '@/lib/categories';
 
 export const transactionSchema = z
   .object({
@@ -15,24 +15,21 @@ export const transactionSchema = z
         .int('Nominal harus bilangan bulat tanpa desimal.')
         .positive('Nominal harus lebih besar dari nol.'),
     ),
-    type: z.enum(['income', 'expense', 'transfer'], {
+    type: z.enum(['income', 'expense', 'transfer', 'savings'], {
       errorMap: () => ({ message: 'Jenis transaksi wajib dipilih.' }),
     }),
     category: z.string().min(1, 'Kategori wajib dipilih.'),
     date: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/, 'Tanggal wajib dipilih.'),
-    source: z.enum(['manual', 'telegram'], {
-      errorMap: () => ({ message: 'Sumber transaksi wajib dipilih.' }),
-    }),
     note: z.string().trim().max(200, 'Catatan maksimal 200 karakter.').optional(),
   })
   .superRefine((values, context) => {
     const isValid =
-      (values.type === 'expense' &&
-        (EXPENSE_CATEGORIES as string[]).includes(values.category)) ||
+      (values.type === 'expense' && values.category.trim().length > 0) ||
       (values.type === 'income' &&
         (INCOME_CATEGORIES as string[]).includes(values.category)) ||
+      (values.type === 'savings' && values.category === SAVINGS_CATEGORY) ||
       (values.type === 'transfer' && values.category === 'Lainnya');
 
     if (!isValid) {

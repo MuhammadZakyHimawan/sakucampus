@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
@@ -8,11 +7,12 @@ import { Textarea } from '@/components/ui/Textarea';
 import {
   EXPENSE_CATEGORIES,
   INCOME_CATEGORIES,
+  SAVINGS_CATEGORY,
   TRANSACTION_TYPE_LABELS,
 } from '@/lib/categories';
-import type { Transaction, TransactionSource, TransactionType } from '@/types';
+import { getExpenseCategories } from '@/services/expense-category.service';
+import type { Transaction, TransactionType } from '@/types';
 import { toISODate } from '@/utils/date';
-import { transactionSchema } from '../schemas';
 import type { TransactionFormValues } from '../schemas';
 
 export interface TransactionFormProps {
@@ -22,12 +22,12 @@ export interface TransactionFormProps {
   onCancel: () => void;
 }
 
-const SOURCE_OPTIONS: { value: TransactionSource; label: string }[] = [
-  { value: 'manual', label: 'Website' },
-  { value: 'telegram', label: 'Telegram' },
+const TYPE_OPTIONS: TransactionType[] = [
+  'expense',
+  'income',
+  'savings',
+  'transfer',
 ];
-
-const TYPE_OPTIONS: TransactionType[] = ['expense', 'income', 'transfer'];
 
 export function TransactionForm({
   mode,
@@ -35,52 +35,128 @@ export function TransactionForm({
   onSubmit,
   onCancel,
 }: TransactionFormProps) {
+  const [customCategories, setCustomCategories] = useState<string[]>([]);
+
   const {
     register,
     handleSubmit,
     watch,
     setValue,
+    clearErrors,
+    setError,
     formState: { errors, isSubmitting },
   } = useForm<TransactionFormValues>({
-    resolver: zodResolver(transactionSchema),
     defaultValues: {
       description: initialTransaction?.description ?? '',
       amount: initialTransaction?.amount,
       type: initialTransaction?.type ?? 'expense',
       category: initialTransaction?.category ?? '',
       date: initialTransaction?.date.slice(0, 10) ?? toISODate(new Date()),
-      source: initialTransaction?.source ?? 'manual',
       note: initialTransaction?.note ?? '',
-    },
+    } as TransactionFormValues,
   });
 
   const type = watch('type');
-  const previousTypeRef = useRef(type);
 
   useEffect(() => {
-    if (previousTypeRef.current !== type) {
-      setValue('category', type === 'transfer' ? 'Lainnya' : '');
-      previousTypeRef.current = type;
+    let isActive = true;
+
+    void getExpenseCategories()
+      .then((items) => {
+        if (isActive) {
+          setCustomCategories(
+            items.map((item) => item.name).filter((name) => name.trim() !== ''),
+          );
+        }
+      })
+      .catch(() => undefined);
+
+    return () => {
+      isActive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (type === 'savings') {
+      setValue('category', SAVINGS_CATEGORY);
+    } else if (type === 'transfer') {
+      setValue('category', 'Lainnya');
     }
   }, [type, setValue]);
 
-  const categoryOptions = useMemo(() => {
+  const categoryOptions = useMemo<string[]>(() => {
     if (type === 'income') {
-      return INCOME_CATEGORIES;
+      return [...INCOME_CATEGORIES];
+    }
+
+    if (type === 'savings') {
+      return [SAVINGS_CATEGORY];
     }
 
     if (type === 'transfer') {
-      return ['Lainnya'] as const;
+      return ['Lainnya'];
     }
 
-    return EXPENSE_CATEGORIES;
-  }, [type]);
+    return Array.from(
+      new Set([...(EXPENSE_CATEGORIES as string[]), ...customCategories]),
+    );
+  }, [customCategories, type]);
 
-  const isCategoryLocked = type === 'transfer';
+  const isCategoryLocked = type === 'savings' || type === 'transfer';
+
+  const submitForm = handleSubmit(async (values) => {
+    clearErrors();
+    let isValid = true;
+
+    const description = values.description?.trim() ?? '';
+    if (description === '') {
+      setError('description', {
+        type: 'manual',
+        message: 'Deskripsi wajib diisi.',
+      });
+      isValid = false;
+    }
+
+    const amount = Number(values.amount);
+    if (!Number.isFinite(amount) || !Number.isInteger(amount) || amount <= 0) {
+      setError('amount', {
+        type: 'manual',
+        message: 'Nominal harus bilangan bulat lebih dari nol.',
+      });
+      isValid = false;
+    }
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(values.date ?? '')) {
+      setError('date', {
+        type: 'manual',
+        message: 'Tanggal wajib dipilih.',
+      });
+      isValid = false;
+    }
+
+    if (!categoryOptions.includes(values.category)) {
+      setError('category', {
+        type: 'manual',
+        message: 'Kategori tidak sesuai dengan jenis transaksi.',
+      });
+      isValid = false;
+    }
+
+    if (!isValid) {
+      return;
+    }
+
+    await onSubmit({
+      ...values,
+      description,
+      amount,
+      note: values.note?.trim() ? values.note.trim() : undefined,
+    });
+  });
 
   return (
     <form
-      onSubmit={handleSubmit(onSubmit)}
+      onSubmit={submitForm}
       className="flex flex-col gap-4"
       noValidate
     >
@@ -100,7 +176,7 @@ export function TransactionForm({
           placeholder="cth. 20000"
           hint="Gunakan angka bulat tanpa titik atau koma."
           error={errors.amount?.message}
-          {...register('amount')}
+          {...register('amount', { valueAsNumber: true })}
         />
         <Input
           label="Tanggal"
@@ -124,7 +200,7 @@ export function TransactionForm({
           disabled={isCategoryLocked}
           hint={
             isCategoryLocked
-              ? 'Transfer menggunakan kategori Lainnya.'
+              ? 'Kategori ditentukan otomatis sesuai jenis transaksi.'
               : undefined
           }
           error={errors.category?.message}
@@ -136,18 +212,6 @@ export function TransactionForm({
           {categoryOptions.map((category) => (
             <option key={category} value={category}>
               {category}
-            </option>
-          ))}
-        </Select>
-        <Select
-          label="Sumber Transaksi"
-          hint="Catat lewat website atau simulasi Telegram."
-          error={errors.source?.message}
-          {...register('source')}
-        >
-          {SOURCE_OPTIONS.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
             </option>
           ))}
         </Select>
