@@ -34,6 +34,7 @@ export interface FinanceDataContextValue {
   createGoal: (input: GoalInput) => Promise<Goal>;
   updateGoal: (id: string, input: GoalInput) => Promise<Goal>;
   addGoalContribution: (id: string, amount: number) => Promise<Goal>;
+  disburseGoal: (id: string) => Promise<Goal>;
   deleteGoal: (id: string) => Promise<void>;
   markNotificationRead: (id: string) => Promise<AppNotification>;
   markAllNotificationsRead: () => Promise<void>;

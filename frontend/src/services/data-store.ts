@@ -45,7 +45,8 @@ function isTransactionLike(value: unknown): value is Transaction {
       (candidate.type === 'income' ||
       candidate.type === 'expense' ||
       candidate.type === 'transfer' ||
-      candidate.type === 'savings') &&
+      candidate.type === 'savings' ||
+      candidate.type === 'savings_withdrawal') &&
     typeof candidate.category === 'string' &&
     typeof candidate.date === 'string' &&
     (candidate.source === 'manual' || candidate.source === 'telegram')

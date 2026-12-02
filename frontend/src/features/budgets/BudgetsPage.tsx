@@ -33,7 +33,7 @@ import type {
 } from '@/types';
 import { computeBudgetUsage, getBudgetStatus } from '@/utils/calculations';
 import { formatCurrency } from '@/utils/currency';
-import { formatDate } from '@/utils/date';
+import { formatDate, toISODate } from '@/utils/date';
 import { BudgetForm } from './components/BudgetForm';
 import type { BudgetFormValues } from './schemas';
 
@@ -77,8 +77,14 @@ export function BudgetsPage() {
   }, []);
 
   const overviewItems = useMemo(
-    () =>
-      budgets
+    () => {
+      const currentMonth = toISODate(new Date()).slice(0, 7);
+      return budgets
+        .filter(
+          (budget) =>
+            budget.periodStart.slice(0, 7) <= currentMonth &&
+            budget.periodEnd.slice(0, 7) >= currentMonth,
+        )
         .map((budget) => {
           const used = computeBudgetUsage(budget, transactions);
           const percentage =
@@ -92,13 +98,16 @@ export function BudgetsPage() {
             status: getBudgetStatus(used, budget.limit),
           };
         })
-        .sort((first, second) => second.percentage - first.percentage),
+        .sort((first, second) => second.percentage - first.percentage);
+    },
     [budgets, transactions],
   );
 
+  const activeBudgetCount = overviewItems.length;
+
   const totalLimit = useMemo(
-    () => budgets.reduce((total, budget) => total + budget.limit, 0),
-    [budgets],
+    () => overviewItems.reduce((total, item) => total + item.budget.limit, 0),
+    [overviewItems],
   );
   const totalUsed = useMemo(
     () => overviewItems.reduce((total, item) => total + item.used, 0),
@@ -232,7 +241,7 @@ export function BudgetsPage() {
         <Card>
           <ErrorState message={error} />
         </Card>
-      ) : budgets.length === 0 ? (
+      ) : activeBudgetCount === 0 ? (
         <Card>
           <EmptyState
             icon={PiggyBank}
@@ -253,7 +262,7 @@ export function BudgetsPage() {
               label="Total Anggaran"
               value={formatCurrency(totalLimit)}
               icon={Wallet}
-              hint={`Dari ${budgets.length} anggaran`}
+              hint={`Dari ${activeBudgetCount} anggaran bulan ini`}
             />
             <StatCard
               label="Total Terpakai"

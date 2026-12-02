@@ -322,9 +322,13 @@ def _build_report_summary(
 def _build_budget_overview_from_engine(
     budgets_by_id: dict[object, Budget],
     engine_usages: list,
+    *,
+    only_active: bool = False,
 ) -> list[BudgetOverviewItemOut]:
     items: list[BudgetOverviewItemOut] = []
     for usage in engine_usages:
+        if only_active and not usage.is_active:
+            continue
         budget_model = budgets_by_id.get(usage.budget_id)
         if budget_model is None:
             continue
@@ -379,11 +383,13 @@ def build_dashboard_summary(
         reference_date=period_range.end,
         period_start=period_range.start,
         period_end=period_range.end,
-        evaluate_all_budgets=True,
+        evaluate_all_budgets=False,
     )
     metrics = eval_result.metrics
 
-    budget_overview = _build_budget_overview_from_engine(budgets_by_id, metrics.budget_usages)
+    budget_overview = _build_budget_overview_from_engine(
+        budgets_by_id, metrics.budget_usages, only_active=True
+    )
     categories = group_expenses_by_category(period_transactions)
     insights = _build_insights(
         rule_findings=eval_result.alerts,
@@ -400,6 +406,7 @@ def build_dashboard_summary(
         summary=DashboardMetricsOut(
             balance=metrics.balance,
             min_balance=metrics.min_balance,
+            total_savings=metrics.total_savings,
             total_income=metrics.period_income,
             total_expense=metrics.period_expense,
             net_cash_flow=metrics.net_cash_flow,
@@ -455,13 +462,15 @@ def build_report_analytics(
         reference_date=period_range.end,
         period_start=period_range.start,
         period_end=period_range.end,
-        evaluate_all_budgets=True,
+        evaluate_all_budgets=False,
     )
     metrics = eval_result.metrics
 
     summary = _build_report_summary(period_transactions, period_range)
     previous = _build_report_summary(previous_transactions, previous_range)
-    budget_overview = _build_budget_overview_from_engine(budgets_by_id, metrics.budget_usages)
+    budget_overview = _build_budget_overview_from_engine(
+        budgets_by_id, metrics.budget_usages, only_active=True
+    )
 
     return ReportAnalyticsOut(
         range=period_range,

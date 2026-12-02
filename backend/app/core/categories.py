@@ -1,6 +1,6 @@
 from typing import Literal, get_args
 
-TransactionType = Literal["income", "expense", "transfer", "savings"]
+TransactionType = Literal["income", "expense", "transfer", "savings", "savings_withdrawal"]
 TransactionSource = Literal["manual", "telegram"]
 SavingsCategory = Literal["Tabungan"]
 
@@ -35,6 +35,8 @@ def categories_for_type(transaction_type: TransactionType) -> tuple[str, ...]:
     if transaction_type == "income":
         return INCOME_CATEGORIES
     if transaction_type == "savings":
+        return SAVINGS_CATEGORIES
+    if transaction_type == "savings_withdrawal":
         return SAVINGS_CATEGORIES
     return ("Lainnya",)
 

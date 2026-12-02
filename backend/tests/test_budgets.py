@@ -1,3 +1,7 @@
+import calendar
+from datetime import date
+
+
 def _auth_headers(client, email: str = "budgeta@example.com") -> dict[str, str]:
     response = client.post(
         "/api/v1/auth/register",
@@ -7,8 +11,25 @@ def _auth_headers(client, email: str = "budgeta@example.com") -> dict[str, str]:
     return {"Authorization": f"Bearer {response.json()['accessToken']}"}
 
 
+def _month_bounds(reference: date | None = None) -> tuple[date, date]:
+    ref = reference or date.today()
+    start = ref.replace(day=1)
+    end = ref.replace(day=calendar.monthrange(ref.year, ref.month)[1])
+    return start, end
+
+
+def _previous_month_bounds() -> tuple[date, date]:
+    today = date.today()
+    if today.month == 1:
+        previous = today.replace(year=today.year - 1, month=12, day=1)
+    else:
+        previous = today.replace(month=today.month - 1, day=1)
+    return _month_bounds(previous)
+
+
 def test_budgets_crud_and_limit_mapping(client):
     headers = _auth_headers(client)
+    month_start, month_end = _month_bounds()
 
     created = client.post(
         "/api/v1/budgets",
@@ -16,16 +37,16 @@ def test_budgets_crud_and_limit_mapping(client):
         json={
             "category": "Kebutuhan Primer",
             "limit": 800000,
-            "periodStart": "2026-11-01",
-            "periodEnd": "2026-11-30",
+            "periodStart": month_start.isoformat(),
+            "periodEnd": month_end.isoformat(),
         },
     )
     assert created.status_code == 201
     body = created.json()
     assert body["limit"] == 800000
     assert body["category"] == "Kebutuhan Primer"
-    assert body["periodStart"] == "2026-11-01"
-    assert body["periodEnd"] == "2026-11-30"
+    assert body["periodStart"] == month_start.isoformat()
+    assert body["periodEnd"] == month_end.isoformat()
 
     listed = client.get("/api/v1/budgets", headers=headers)
     assert listed.status_code == 200
@@ -47,6 +68,7 @@ def test_budgets_crud_and_limit_mapping(client):
 
 def test_budgets_reject_duplicate_and_overlapping_period(client):
     headers = _auth_headers(client)
+    month_start, month_end = _month_bounds()
 
     first = client.post(
         "/api/v1/budgets",
@@ -54,8 +76,8 @@ def test_budgets_reject_duplicate_and_overlapping_period(client):
         json={
             "category": "Gaya Hidup",
             "limit": 300000,
-            "periodStart": "2026-11-01",
-            "periodEnd": "2026-11-30",
+            "periodStart": month_start.isoformat(),
+            "periodEnd": month_end.isoformat(),
         },
     )
     assert first.status_code == 201
@@ -66,8 +88,8 @@ def test_budgets_reject_duplicate_and_overlapping_period(client):
         json={
             "category": "Gaya Hidup",
             "limit": 200000,
-            "periodStart": "2026-11-15",
-            "periodEnd": "2026-12-15",
+            "periodStart": month_start.isoformat(),
+            "periodEnd": month_end.isoformat(),
         },
     )
     assert overlap.status_code == 409
@@ -78,8 +100,8 @@ def test_budgets_reject_duplicate_and_overlapping_period(client):
         json={
             "category": "Uang Saku",
             "limit": 200000,
-            "periodStart": "2026-12-01",
-            "periodEnd": "2026-12-31",
+            "periodStart": month_start.isoformat(),
+            "periodEnd": month_end.isoformat(),
         },
     )
     assert invalid_category.status_code == 422
@@ -90,16 +112,64 @@ def test_budgets_reject_duplicate_and_overlapping_period(client):
         json={
             "category": "Transportasi",
             "limit": 200000,
-            "periodStart": "2026-12-15",
-            "periodEnd": "2026-12-01",
+            "periodStart": month_end.isoformat(),
+            "periodEnd": month_start.isoformat(),
         },
     )
     assert invalid_dates.status_code == 422
 
 
+def test_budgets_roll_over_to_current_month_once(client):
+    headers = _auth_headers(client, email="rollover@example.com")
+    previous_start, previous_end = _previous_month_bounds()
+    current_start, current_end = _month_bounds()
+
+    created = client.post(
+        "/api/v1/budgets",
+        headers=headers,
+        json={
+            "category": "Transportasi",
+            "limit": 250000,
+            "periodStart": previous_start.isoformat(),
+            "periodEnd": previous_end.isoformat(),
+        },
+    )
+    assert created.status_code == 201
+
+    listed = client.get("/api/v1/budgets", headers=headers)
+    assert listed.status_code == 200
+    current_budgets = [
+        item for item in listed.json() if item["periodStart"] == current_start.isoformat()
+    ]
+    assert len(current_budgets) == 1
+    assert current_budgets[0]["category"] == "Transportasi"
+    assert current_budgets[0]["limit"] == 250000
+    assert current_budgets[0]["periodEnd"] == current_end.isoformat()
+
+    deleted = client.delete(
+        f"/api/v1/budgets/{current_budgets[0]['id']}",
+        headers=headers,
+    )
+    assert deleted.status_code == 204
+
+    listed_again = client.get("/api/v1/budgets", headers=headers)
+    assert listed_again.status_code == 200
+    assert (
+        len(
+            [
+                item
+                for item in listed_again.json()
+                if item["periodStart"] == current_start.isoformat()
+            ]
+        )
+        == 0
+    )
+
+
 def test_budgets_multi_user_isolation(client):
     headers_a = _auth_headers(client, email="ba@example.com")
     headers_b = _auth_headers(client, email="bb@example.com")
+    month_start, month_end = _month_bounds()
 
     created = client.post(
         "/api/v1/budgets",
@@ -107,8 +177,8 @@ def test_budgets_multi_user_isolation(client):
         json={
             "category": "Pendidikan",
             "limit": 400000,
-            "periodStart": "2026-11-01",
-            "periodEnd": "2026-11-30",
+            "periodStart": month_start.isoformat(),
+            "periodEnd": month_end.isoformat(),
         },
     )
     assert created.status_code == 201

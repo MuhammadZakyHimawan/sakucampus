@@ -38,7 +38,14 @@ export const TRANSACTION_VISUALS: Record<TransactionType, TransactionVisual> =
       icon: PiggyBank,
       iconContainer: 'bg-warning/10 text-warning',
       amount: 'text-warning',
-      prefix: '-',
+      prefix: '+',
       badge: 'warning',
+    },
+    savings_withdrawal: {
+      icon: PiggyBank,
+      iconContainer: 'bg-info/10 text-info',
+      amount: 'text-info',
+      prefix: '-',
+      badge: 'info',
     },
   };

@@ -53,6 +53,7 @@ class FinancialMetrics:
     min_balance: int
     total_income_all_time: int
     total_expense_all_time: int
+    total_savings: int
     balance: int
     period_income: int
     period_expense: int
@@ -115,8 +116,16 @@ def calculate_financial_metrics(
 
     total_income_all = sum(tx.amount for tx in all_transactions if tx.type == "income")
     total_expense_all = sum(tx.amount for tx in all_transactions if tx.type == "expense")
-    total_savings_all = sum(tx.amount for tx in all_transactions if tx.type == "savings")
-    balance = settings.initial_balance + total_income_all - total_expense_all - total_savings_all
+    total_savings_in = sum(tx.amount for tx in all_transactions if tx.type == "savings")
+    total_savings_out = sum(tx.amount for tx in all_transactions if tx.type == "savings_withdrawal")
+    total_savings = total_savings_in - total_savings_out
+    balance = (
+        settings.initial_balance
+        + total_income_all
+        - total_expense_all
+        - total_savings_in
+        + total_savings_out
+    )
 
     period_txs = [tx for tx in all_transactions if eval_start <= tx.date <= eval_end]
     period_income = sum(tx.amount for tx in period_txs if tx.type == "income")
@@ -201,6 +210,7 @@ def calculate_financial_metrics(
         min_balance=settings.min_balance,
         total_income_all_time=total_income_all,
         total_expense_all_time=total_expense_all,
+        total_savings=total_savings,
         balance=balance,
         period_income=period_income,
         period_expense=period_expense,

@@ -42,4 +42,6 @@ class GoalOut(CamelModel):
     name: str
     target_amount: int
     saved_amount: int
+    withdrawn_amount: int = 0
+    is_disbursed: bool = False
     deadline: date

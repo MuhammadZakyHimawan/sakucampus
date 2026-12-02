@@ -15,6 +15,8 @@ export const mockGoals: Goal[] = [
     name: 'Dana Darurat',
     targetAmount: 5_000_000,
     savedAmount: 2_100_000,
+    withdrawnAmount: 0,
+    isDisbursed: false,
     deadline: inDays(90),
   },
   {
@@ -22,6 +24,8 @@ export const mockGoals: Goal[] = [
     name: 'Laptop Kuliah',
     targetAmount: 8_000_000,
     savedAmount: 3_200_000,
+    withdrawnAmount: 0,
+    isDisbursed: false,
     deadline: inDays(150),
   },
   {
@@ -29,6 +33,8 @@ export const mockGoals: Goal[] = [
     name: 'Biaya Kuliah Semester Depan',
     targetAmount: 4_000_000,
     savedAmount: 1_000_000,
+    withdrawnAmount: 0,
+    isDisbursed: false,
     deadline: inDays(60),
   },
   {
@@ -36,6 +42,8 @@ export const mockGoals: Goal[] = [
     name: 'Liburan Semester',
     targetAmount: 1_500_000,
     savedAmount: 1_500_000,
+    withdrawnAmount: 0,
+    isDisbursed: false,
     deadline: inDays(30),
   },
 ];

@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
-from app.models import GoalContribution, Transaction, User
+from app.models import GoalContribution, GoalWithdrawal, Transaction, User
 from app.modules.nlp.amount_parser import parse_amount_and_description
 from app.modules.nlp.service import parse_transactions_text
 from app.modules.reports.pdf_generator import ReportPeriodPreset, generate_financial_report_pdf
@@ -23,9 +23,14 @@ from app.services.analytics_service import (
     get_period_range,
     group_expenses_by_category,
 )
-from app.services.errors import InvalidTelegramTokenError, TelegramAlreadyLinkedError
+from app.services.errors import (
+    InvalidTelegramTokenError,
+    TelegramAlreadyLinkedError,
+    ValidationDomainError,
+)
 from app.services.goal_service import (
     add_contribution_with_evaluation,
+    disburse_goal_with_evaluation,
     find_goal_by_name,
     list_goals,
 )
@@ -76,6 +81,7 @@ def _help_text() -> str:
         "• /budget — Pantau pemakaian anggaran kategori\n"
         "• /goals — Pantau progres target tabungan\n"
         "• /nabung 100k NamaTarget — Setor tabungan (saldo berkurang)\n"
+        "• /cairkan NamaTarget — Cairkan tabungan penuh saat progres 100%\n"
         "• /pdf — Unduh laporan keuangan PDF (30 hari terakhir)\n"
         "• /batal — Batalkan transaksi Telegram terakhir (&le; 15 menit)\n"
         "• /bantuan — Tampilkan panduan ini"
@@ -232,9 +238,9 @@ async def _handle_budget(
         db,
         user.id,
         persist_notifications=False,
-        evaluate_all_budgets=True,
+        evaluate_all_budgets=False,
     )
-    usages = eval_res.metrics.budget_usages
+    usages = [u for u in eval_res.metrics.budget_usages if u.is_active]
     if not usages:
         await client.send_message(
             chat_id,
@@ -275,8 +281,9 @@ async def _handle_goals(
     lines = ["<b>Progres Target Tabungan</b>\n"]
     for g in goals:
         pct = round((g.saved_amount / g.target_amount) * 100) if g.target_amount > 0 else 0
+        status = "Sudah cair" if g.is_disbursed else ("Belum cair" if pct >= 100 else "Aktif")
         lines.append(
-            f"• <b>{html.escape(g.name)}</b> ({pct}%)\n"
+            f"• <b>{html.escape(g.name)}</b> ({pct}%) - {status}\n"
             f"  {format_rupiah(g.saved_amount)} / {format_rupiah(g.target_amount)} "
             f"(Deadline: {g.deadline.isoformat()})"
         )
@@ -361,6 +368,9 @@ async def _handle_batal(
         )
         if contribution is not None:
             db.delete(contribution)
+        withdrawal = db.scalar(select(GoalWithdrawal).where(GoalWithdrawal.transaction_id == tx.id))
+        if withdrawal is not None:
+            db.delete(withdrawal)
         db.delete(tx)
     db.commit()
 
@@ -428,13 +438,21 @@ async def _handle_savings(
         )
         return
 
-    goal_out, evaluation = add_contribution_with_evaluation(
-        db,
-        user.id,
-        goal.id,
-        GoalContributionCreate(amount=amount_info.amount, note=arg[:500]),
-        source="telegram",
-    )
+    try:
+        goal_out, evaluation = add_contribution_with_evaluation(
+            db,
+            user.id,
+            goal.id,
+            GoalContributionCreate(amount=amount_info.amount, note=arg[:500]),
+            source="telegram",
+        )
+    except ValidationDomainError as exc:
+        await client.send_message(
+            chat_id,
+            f"⚠️ <b>Setoran ditolak</b>\n{html.escape(str(exc))}",
+        )
+        return
+
     pct = round((goal_out.saved_amount / goal_out.target_amount) * 100)
     await client.send_message(
         chat_id,
@@ -446,6 +464,93 @@ async def _handle_savings(
             f"{format_rupiah(goal_out.target_amount)})\n"
             f"• Saldo Berjalan: <b>{format_rupiah(evaluation.metrics.balance)}</b>\n\n"
             "<i>Saldo berkurang dan progres target bertambah. Ketik /batal untuk membatalkan.</i>"
+        ),
+    )
+
+
+async def _handle_disbursement(
+    db: Session,
+    client: TelegramClientProtocol,
+    user: User,
+    chat_id: int,
+    arg: str,
+) -> None:
+    amount_info = parse_amount_and_description(arg)
+    goals = list_goals(db, user.id)
+
+    requested_name = re.sub(
+        r"^\s*tabungan\b",
+        "",
+        amount_info.clean_description.strip(),
+        count=1,
+        flags=re.IGNORECASE,
+    ).strip()
+    goal = None
+    if requested_name and requested_name.lower() != "transaksi":
+        goal = find_goal_by_name(db, user.id, requested_name)
+        if goal is None:
+            lowered = requested_name.lower()
+            for candidate in goals:
+                if lowered in candidate.name.lower():
+                    goal = find_goal_by_name(db, user.id, candidate.name)
+                    break
+    elif len(goals) == 1:
+        goal = find_goal_by_name(db, user.id, goals[0].name)
+
+    if goal is None:
+        options = (
+            "\n".join(f"• {html.escape(item.name)}" for item in goals)
+            or "• <i>Belum ada target</i>"
+        )
+        await client.send_message(
+            chat_id,
+            (
+                "Target tabungan belum dipilih. Gunakan format:\n"
+                "<code>/cairkan NamaTarget</code>\n\n"
+                f"Target kamu:\n{options}"
+            ),
+        )
+        return
+
+    if amount_info.amount is not None and amount_info.amount != goal.target_amount:
+        await client.send_message(
+            chat_id,
+            (
+                "⚠️ <b>Pencairan ditolak</b>\n"
+                f"Pencairan harus penuh sebesar {format_rupiah(goal.target_amount)} "
+                "dan hanya dapat dilakukan saat progres 100%."
+            ),
+        )
+        return
+
+    try:
+        goal_out, evaluation = disburse_goal_with_evaluation(
+            db,
+            user.id,
+            goal.id,
+            source="telegram",
+            note=arg[:500],
+        )
+    except ValidationDomainError as exc:
+        await client.send_message(
+            chat_id,
+            f"⚠️ <b>Pencairan ditolak</b>\n{html.escape(str(exc))}",
+        )
+        return
+
+    pct = round((goal_out.saved_amount / goal_out.target_amount) * 100)
+    await client.send_message(
+        chat_id,
+        (
+            "<b>Tabungan berhasil dicairkan!</b>\n"
+            f"• Target: <b>{html.escape(goal_out.name)}</b>\n"
+            f"• Nominal cair: <b>{format_rupiah(goal_out.withdrawn_amount)}</b>\n"
+            f"• Progres: <b>{pct}%</b> ({format_rupiah(goal_out.saved_amount)} / "
+            f"{format_rupiah(goal_out.target_amount)})\n"
+            f"• Status: <b>Sudah cair</b>\n"
+            f"• Saldo Berjalan: <b>{format_rupiah(evaluation.metrics.balance)}</b>\n\n"
+            "<i>Dana cair masuk ke saldo utama dan progres target tetap 100%. "
+            "Ketik /batal untuk membatalkan.</i>"
         ),
     )
 
@@ -590,6 +695,8 @@ async def handle_telegram_update(
             await _handle_goals(db, client, user, chat_id)
         elif cmd_token == "/nabung":
             await _handle_savings(db, client, user, chat_id, arg)
+        elif cmd_token in {"/tarik", "/cairkan"}:
+            await _handle_disbursement(db, client, user, chat_id, arg)
         elif cmd_token == "/pdf":
             await _handle_pdf(db, client, user, chat_id, arg)
         elif cmd_token == "/batal":
@@ -616,6 +723,19 @@ async def handle_telegram_update(
 
     if re.match(r"^\s*nabung\b", stripped, re.IGNORECASE):
         await _handle_savings(db, client, user, chat_id, stripped[len("nabung") :].strip())
+    elif re.match(
+        r"^\s*(tarik|ambil|cairkan|cairin|cair)\b.*\btabungan\b",
+        stripped,
+        re.IGNORECASE,
+    ):
+        match = re.match(
+            r"^\s*(?:tarik|ambil|cairkan|cairin|cair)\b",
+            stripped,
+            re.IGNORECASE,
+        )
+        remainder = stripped[match.end() :].strip() if match else stripped
+        remainder = re.sub(r"^\s*tabungan\b", "", remainder, count=1, flags=re.IGNORECASE).strip()
+        await _handle_disbursement(db, client, user, chat_id, remainder)
     else:
         await _handle_natural_transaction(db, client, user, chat_id, stripped)
     return True

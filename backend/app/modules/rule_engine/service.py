@@ -71,6 +71,11 @@ def evaluate_user_finances(
 ) -> RuleEvaluationResult:
     ref = reference_date or date.today()
 
+    # Lazy import to avoid a circular dependency with budget_service.
+    from app.services.budget_service import ensure_current_month_budgets
+
+    ensure_current_month_budgets(db, user_id)
+
     settings = db.get(FinanceSettings, user_id)
     if settings is None:
         settings = FinanceSettings(user_id=user_id)

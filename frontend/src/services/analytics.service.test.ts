@@ -118,6 +118,7 @@ describe('analytics service', () => {
     expect(dashboard.summary).toEqual({
       balance: 6_399_000,
       minBalance: 1_000_000,
+      totalSavings: 0,
       income: 1_000_000,
       expense: 400_000,
       net: 600_000,

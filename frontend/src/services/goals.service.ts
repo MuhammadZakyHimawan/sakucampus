@@ -37,8 +37,18 @@ function createDefaultGoals(): Goal[] {
   return mockGoals.map((goal) => ({ ...goal }));
 }
 
+function normalizeGoal(goal: Goal): Goal {
+  return {
+    ...goal,
+    withdrawnAmount: goal.withdrawnAmount ?? 0,
+    isDisbursed: goal.isDisbursed ?? false,
+  };
+}
+
 function loadGoals(): Goal[] {
-  return readJson(STORAGE_KEYS.goals, isGoalList, createDefaultGoals);
+  return readJson(STORAGE_KEYS.goals, isGoalList, createDefaultGoals).map(
+    normalizeGoal,
+  );
 }
 
 function saveGoals(goals: Goal[]): void {
@@ -94,6 +104,8 @@ export async function createGoal(input: GoalInput): Promise<Goal> {
     name: input.name.trim(),
     targetAmount: input.targetAmount,
     savedAmount: 0,
+    withdrawnAmount: 0,
+    isDisbursed: false,
     deadline: input.deadline,
   };
   const goals = [...loadGoals(), goal];
@@ -170,9 +182,60 @@ export async function addGoalContribution(
     throw new Error('Target tabungan tidak ditemukan.');
   }
 
+  const current = goals[index];
+  if (current.savedAmount >= current.targetAmount) {
+    throw new Error(
+      `Target "${current.name}" sudah tercapai. Setoran tambahan tidak dapat dilakukan.`,
+    );
+  }
+  if (current.savedAmount + amount > current.targetAmount) {
+    throw new Error(
+      `Setoran melebihi sisa target "${current.name}". Sisa target saat ini hanya ${current.targetAmount - current.savedAmount}.`,
+    );
+  }
+
   const updated: Goal = {
-    ...goals[index],
-    savedAmount: goals[index].savedAmount + amount,
+    ...current,
+    savedAmount: current.savedAmount + amount,
+  };
+  const nextGoals = [...goals];
+  nextGoals[index] = updated;
+
+  saveGoals(nextGoals);
+
+  return updated;
+}
+
+export async function disburseGoal(id: string): Promise<Goal> {
+  if (!isMockApiEnabled()) {
+    return apiRequest<Goal>(`/goals/${id}/disburse`, {
+      method: 'POST',
+    });
+  }
+
+  await wait(MOCK_DELAY);
+
+  const goals = loadGoals();
+  const index = goals.findIndex((goal) => goal.id === id);
+
+  if (index === -1) {
+    throw new Error('Target tabungan tidak ditemukan.');
+  }
+
+  const current = goals[index];
+  if (current.isDisbursed) {
+    throw new Error(`Tabungan "${current.name}" sudah dicairkan.`);
+  }
+  if (current.savedAmount < current.targetAmount) {
+    throw new Error(
+      `Tabungan "${current.name}" baru terkumpul ${current.savedAmount} dari ${current.targetAmount}. Pencairan hanya dapat dilakukan saat progres 100%.`,
+    );
+  }
+
+  const updated: Goal = {
+    ...current,
+    withdrawnAmount: current.targetAmount,
+    isDisbursed: true,
   };
   const nextGoals = [...goals];
   nextGoals[index] = updated;

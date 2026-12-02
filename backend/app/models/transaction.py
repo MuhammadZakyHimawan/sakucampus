@@ -30,7 +30,7 @@ class Transaction(TimestampMixin, Base):
         ),
         CheckConstraint("amount > 0", name="transactions_amount_check"),
         CheckConstraint(
-            "type IN ('income', 'expense', 'transfer', 'savings')",
+            "type IN ('income', 'expense', 'transfer', 'savings', 'savings_withdrawal')",
             name="transactions_type_check",
         ),
         CheckConstraint(
@@ -44,7 +44,8 @@ class Transaction(TimestampMixin, Base):
             ") OR "
             "type = 'expense' AND length(trim(category)) > 0 OR "
             "type = 'transfer' AND length(trim(category)) > 0 OR "
-            "type = 'savings' AND category = 'Tabungan'"
+            "type = 'savings' AND category = 'Tabungan' OR "
+            "type = 'savings_withdrawal' AND category = 'Tabungan'"
             ")",
             name="transactions_category_matches_type",
         ),

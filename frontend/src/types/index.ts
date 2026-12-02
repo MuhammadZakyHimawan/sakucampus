@@ -1,4 +1,9 @@
-export type TransactionType = 'income' | 'expense' | 'transfer' | 'savings';
+export type TransactionType =
+  | 'income'
+  | 'expense'
+  | 'transfer'
+  | 'savings'
+  | 'savings_withdrawal';
 export type TransactionSource = 'manual' | 'telegram';
 
 export type ExpenseCategory =
@@ -100,6 +105,8 @@ export interface Goal {
   name: string;
   targetAmount: number;
   savedAmount: number;
+  withdrawnAmount: number;
+  isDisbursed: boolean;
   deadline: string;
 }
 
@@ -289,6 +296,7 @@ export interface CategoryTotal {
 export interface DashboardSummary {
   balance: number;
   minBalance: number;
+  totalSavings: number;
   income: number;
   expense: number;
   net: number;

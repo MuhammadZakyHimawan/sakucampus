@@ -18,7 +18,7 @@ from app.schemas.goal import (
     GoalUpdate,
 )
 from app.services import goal_service
-from app.services.errors import ResourceNotFoundError
+from app.services.errors import ResourceNotFoundError, ValidationDomainError
 
 router = APIRouter(prefix="/goals", tags=["goals"])
 
@@ -109,6 +109,81 @@ def add_goal_contribution(
         )
     except ResourceNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ValidationDomainError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+
+    if eval_res.new_notifications:  # type: ignore[attr-defined]
+        background_tasks.add_task(
+            dispatch_notifications_to_telegram,
+            current_user.id,
+            [n.id for n in eval_res.new_notifications],  # type: ignore[attr-defined]
+        )
+    return goal_out
+
+
+@router.post(
+    "/{goal_id}/withdrawals",
+    response_model=GoalOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def add_goal_withdrawal(
+    goal_id: uuid.UUID,
+    payload: GoalContributionCreate,
+    background_tasks: BackgroundTasks,
+    current_user: CurrentUser,
+    db: DbSession,
+) -> GoalOut:
+    try:
+        goal_out, eval_res = goal_service.add_withdrawal_with_evaluation(
+            db,
+            current_user.id,
+            goal_id,
+            payload,
+        )
+    except ResourceNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ValidationDomainError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+
+    if eval_res.new_notifications:  # type: ignore[attr-defined]
+        background_tasks.add_task(
+            dispatch_notifications_to_telegram,
+            current_user.id,
+            [n.id for n in eval_res.new_notifications],  # type: ignore[attr-defined]
+        )
+    return goal_out
+
+
+@router.post(
+    "/{goal_id}/disburse",
+    response_model=GoalOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def disburse_goal(
+    goal_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
+    current_user: CurrentUser,
+    db: DbSession,
+) -> GoalOut:
+    try:
+        goal_out, eval_res = goal_service.disburse_goal_with_evaluation(
+            db,
+            current_user.id,
+            goal_id,
+        )
+    except ResourceNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ValidationDomainError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
 
     if eval_res.new_notifications:  # type: ignore[attr-defined]
         background_tasks.add_task(

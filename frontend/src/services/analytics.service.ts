@@ -23,6 +23,7 @@ import {
   computeBalance,
   computeBudgetUsage,
   computeBurnRate,
+  computeTotalSavings,
   getBudgetStatus,
   getTotalByType,
   groupExpensesByCategory,
@@ -58,6 +59,7 @@ interface BackendDashboardResponse {
   summary: {
     balance: number;
     minBalance: number;
+    totalSavings: number;
     totalIncome: number;
     totalExpense: number;
     netCashFlow: number;
@@ -294,6 +296,7 @@ export function buildDashboardData({
   const summary: DashboardSummary = {
     balance: computeBalance(user.initialBalance, transactions),
     minBalance: user.minBalance,
+    totalSavings: computeTotalSavings(transactions),
     income,
     expense,
     net: income - expense,
@@ -343,6 +346,7 @@ export async function fetchDashboardSummary(
     summary: {
       balance: raw.summary.balance,
       minBalance: raw.summary.minBalance,
+      totalSavings: raw.summary.totalSavings,
       income: raw.summary.totalIncome,
       expense: raw.summary.totalExpense,
       net: raw.summary.netCashFlow,

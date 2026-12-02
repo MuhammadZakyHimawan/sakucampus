@@ -52,6 +52,7 @@ class FinancialInsightOut(CamelModel):
 class DashboardMetricsOut(CamelModel):
     balance: int
     min_balance: int
+    total_savings: int
     total_income: int
     total_expense: int
     net_cash_flow: int

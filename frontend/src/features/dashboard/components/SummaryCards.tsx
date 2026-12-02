@@ -1,6 +1,7 @@
 import {
   Flame,
   Hourglass,
+  PiggyBank,
   TrendingDown,
   TrendingUp,
   Wallet,
@@ -74,7 +75,7 @@ export function SummaryCards({ summary }: SummaryCardsProps) {
       : 'Rata-rata pengeluaran harian';
 
   return (
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
       <StatCard
         label="Total Saldo"
         value={formatCurrency(summary.balance)}
@@ -85,6 +86,13 @@ export function SummaryCards({ summary }: SummaryCardsProps) {
             ? `Di bawah batas minimum ${formatCurrency(summary.minBalance)}`
             : `Batas minimum ${formatCurrency(summary.minBalance)}`
         }
+      />
+      <StatCard
+        label="Total Tabungan"
+        value={formatCurrency(summary.totalSavings)}
+        icon={PiggyBank}
+        tone="success"
+        hint="Dana yang disisihkan untuk target tabungan"
       />
       <StatCard
         label="Pemasukan"

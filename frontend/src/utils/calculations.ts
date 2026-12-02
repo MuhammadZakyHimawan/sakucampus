@@ -33,7 +33,15 @@ export function computeBalance(
     initialBalance +
     getTotalByType(transactions, 'income') -
     getTotalByType(transactions, 'expense') -
-    getTotalByType(transactions, 'savings')
+    getTotalByType(transactions, 'savings') +
+    getTotalByType(transactions, 'savings_withdrawal')
+  );
+}
+
+export function computeTotalSavings(transactions: Transaction[]): number {
+  return (
+    getTotalByType(transactions, 'savings') -
+    getTotalByType(transactions, 'savings_withdrawal')
   );
 }
 

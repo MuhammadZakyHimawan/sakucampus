@@ -26,6 +26,7 @@ const TYPE_OPTIONS: TransactionType[] = [
   'expense',
   'income',
   'savings',
+  'savings_withdrawal',
   'transfer',
 ];
 
@@ -77,7 +78,7 @@ export function TransactionForm({
   }, []);
 
   useEffect(() => {
-    if (type === 'savings') {
+    if (type === 'savings' || type === 'savings_withdrawal') {
       setValue('category', SAVINGS_CATEGORY);
     } else if (type === 'transfer') {
       setValue('category', 'Lainnya');
@@ -89,7 +90,7 @@ export function TransactionForm({
       return [...INCOME_CATEGORIES];
     }
 
-    if (type === 'savings') {
+    if (type === 'savings' || type === 'savings_withdrawal') {
       return [SAVINGS_CATEGORY];
     }
 
@@ -102,7 +103,8 @@ export function TransactionForm({
     );
   }, [customCategories, type]);
 
-  const isCategoryLocked = type === 'savings' || type === 'transfer';
+  const isCategoryLocked =
+    type === 'savings' || type === 'savings_withdrawal' || type === 'transfer';
 
   const submitForm = handleSubmit(async (values) => {
     clearErrors();
@@ -199,9 +201,13 @@ export function TransactionForm({
           label="Kategori"
           disabled={isCategoryLocked}
           hint={
-            isCategoryLocked
-              ? 'Kategori ditentukan otomatis sesuai jenis transaksi.'
-              : undefined
+            type === 'savings'
+              ? 'Kategori otomatis. Saldo berkurang, tabungan bertambah.'
+              : type === 'savings_withdrawal'
+                ? 'Kategori otomatis. Saldo bertambah, tabungan berkurang.'
+                : isCategoryLocked
+                  ? 'Kategori ditentukan otomatis sesuai jenis transaksi.'
+                  : undefined
           }
           error={errors.category?.message}
           {...register('category')}

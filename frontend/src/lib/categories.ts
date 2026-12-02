@@ -30,6 +30,7 @@ export const TRANSACTION_TYPE_LABELS: Record<TransactionType, string> = {
   expense: 'Pengeluaran',
   transfer: 'Transfer',
   savings: 'Tabungan',
+  savings_withdrawal: 'Tarik Tabungan',
 };
 
 export const BUDGET_STATUS_LABELS: Record<BudgetStatus, string> = {

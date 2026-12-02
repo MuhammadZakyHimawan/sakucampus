@@ -13,6 +13,7 @@ import {
   addGoalContribution as addGoalContributionRequest,
   createGoal as createGoalRequest,
   deleteGoal as deleteGoalRequest,
+  disburseGoal as disburseGoalRequest,
   getGoals,
   updateGoal as updateGoalRequest,
 } from '@/services/goals.service';
@@ -347,6 +348,21 @@ export function FinanceDataProvider({ children }: { children: ReactNode }) {
     setSyncVersion((v) => v + 1);
   }, []);
 
+  const handleDisburseGoal = useCallback(
+    async (id: string) => {
+      const updated = await disburseGoalRequest(id);
+      setGoals((previous) =>
+        sortGoalsByDeadline(
+          previous.map((goal) => (goal.id === updated.id ? updated : goal)),
+        ),
+      );
+      setSyncVersion((v) => v + 1);
+      void syncNotificationsSilently();
+      return updated;
+    },
+    [syncNotificationsSilently],
+  );
+
   const handleMarkNotificationRead = useCallback(async (id: string) => {
     const updated = await markNotificationReadRequest(id);
     setNotifications((previous) =>
@@ -421,6 +437,7 @@ export function FinanceDataProvider({ children }: { children: ReactNode }) {
       createGoal: handleCreateGoal,
       updateGoal: handleUpdateGoal,
       addGoalContribution: handleAddGoalContribution,
+      disburseGoal: handleDisburseGoal,
       deleteGoal: handleDeleteGoal,
       markNotificationRead: handleMarkNotificationRead,
       markAllNotificationsRead: handleMarkAllNotificationsRead,
@@ -448,6 +465,7 @@ export function FinanceDataProvider({ children }: { children: ReactNode }) {
       handleCreateGoal,
       handleUpdateGoal,
       handleAddGoalContribution,
+      handleDisburseGoal,
       handleDeleteGoal,
       handleMarkNotificationRead,
       handleMarkAllNotificationsRead,

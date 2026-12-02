@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import {
+  ArrowDownToLine,
   CalendarDays,
   CheckCircle2,
   Pencil,
@@ -41,6 +42,7 @@ import { contributionSchema } from './schemas';
 interface GoalOverviewCardProps {
   goal: Goal;
   onContribute: (goal: Goal) => void;
+  onDisburse: (goal: Goal) => void;
   onEdit: (goal: Goal) => void;
   onDelete: (goal: Goal) => void;
 }
@@ -48,6 +50,7 @@ interface GoalOverviewCardProps {
 function GoalOverviewCard({
   goal,
   onContribute,
+  onDisburse,
   onEdit,
   onDelete,
 }: GoalOverviewCardProps) {
@@ -59,13 +62,20 @@ function GoalOverviewCard({
     (toDate(goal.deadline).getTime() - toDate(toISODate(new Date())).getTime()) /
       86_400_000,
   );
+  const statusBadge = goal.isDisbursed
+    ? { variant: 'success' as const, label: 'Sudah cair' }
+    : achieved
+      ? { variant: 'warning' as const, label: 'Belum cair' }
+      : isOverdue
+        ? { variant: 'danger' as const, label: 'Lewat deadline' }
+        : { variant: 'primary' as const, label: 'Aktif' };
 
   return (
     <Card className="flex flex-col gap-4 p-5">
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-light text-primary-dark">
-            {achieved ? (
+            {achieved || goal.isDisbursed ? (
               <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
             ) : (
               <Target className="h-5 w-5" aria-hidden="true" />
@@ -79,11 +89,7 @@ function GoalOverviewCard({
             </p>
           </div>
         </div>
-        <Badge
-          variant={achieved ? 'success' : isOverdue ? 'danger' : 'primary'}
-        >
-          {achieved ? 'Tercapai' : isOverdue ? 'Lewat deadline' : 'Aktif'}
-        </Badge>
+        <Badge variant={statusBadge.variant}>{statusBadge.label}</Badge>
       </div>
 
       <div className="flex flex-col gap-2">
@@ -112,23 +118,37 @@ function GoalOverviewCard({
       </div>
 
       <p className="text-xs text-ink-secondary">
-        {achieved
-          ? 'Target sudah terkumpul penuh. Kamu bisa membuat target baru untuk tujuan berikutnya.'
-          : daysLeft >= 0
-            ? `Sisa ${formatCurrency(remaining)} · ${daysLeft} hari lagi menuju deadline.`
-            : `Sisa ${formatCurrency(remaining)} · deadline sudah terlewat.`}
+        {goal.isDisbursed
+          ? 'Tabungan sudah dicairkan. Progres target tetap 100%.'
+          : achieved
+            ? 'Target sudah terkumpul penuh. Cairkan tabungan untuk menandai sudah cair.'
+            : daysLeft >= 0
+              ? `Sisa ${formatCurrency(remaining)} · ${daysLeft} hari lagi menuju deadline.`
+              : `Sisa ${formatCurrency(remaining)} · deadline sudah terlewat.`}
       </p>
 
-      <div className="mt-auto flex items-center justify-between gap-2 border-t border-border pt-3">
-        <Button
-          size="sm"
-          variant="secondary"
-          onClick={() => onContribute(goal)}
-          disabled={achieved}
-        >
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          Setor Tabungan
-        </Button>
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => onContribute(goal)}
+            disabled={achieved || goal.isDisbursed}
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Setor Tabungan
+          </Button>
+          {achieved && !goal.isDisbursed ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => onDisburse(goal)}
+            >
+              <ArrowDownToLine className="h-4 w-4" aria-hidden="true" />
+              Cairkan
+            </Button>
+          ) : null}
+        </div>
         <div className="flex items-center gap-1">
           <button
             type="button"
@@ -170,7 +190,9 @@ function SavingsContributionForm({
     formState: { errors, isSubmitting },
   } = useForm<ContributionFormValues>({
     resolver: zodResolver(contributionSchema),
-    defaultValues: { amount: remaining > 0 ? remaining : undefined },
+    defaultValues: {
+      amount: remaining > 0 ? remaining : undefined,
+    },
   });
 
   return (
@@ -230,6 +252,7 @@ export function GoalsPage() {
     createGoal,
     updateGoal,
     addGoalContribution,
+    disburseGoal,
     deleteGoal,
   } = useFinanceData();
   const isMock = isMockApiEnabled();
@@ -239,8 +262,10 @@ export function GoalsPage() {
     goal: Goal | null;
   }>({ open: false, goal: null });
   const [contributionGoal, setContributionGoal] = useState<Goal | null>(null);
+  const [disbursementGoal, setDisbursementGoal] = useState<Goal | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Goal | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isDisbursing, setIsDisbursing] = useState(false);
 
   const totalTarget = goals.reduce((sum, goal) => sum + goal.targetAmount, 0);
   const totalSaved = goals.reduce((sum, goal) => sum + goal.savedAmount, 0);
@@ -317,6 +342,35 @@ export function GoalsPage() {
             : 'Silakan coba lagi.',
         variant: 'error',
       });
+    }
+  };
+
+  const handleDisburseConfirm = async () => {
+    if (!disbursementGoal) {
+      return;
+    }
+
+    setIsDisbursing(true);
+
+    try {
+      const updated = await disburseGoal(disbursementGoal.id);
+      toast({
+        title: 'Tabungan berhasil dicairkan',
+        description: `${formatCurrency(updated.withdrawnAmount)} dari target "${updated.name}" telah masuk ke saldo utama.`,
+        variant: 'success',
+      });
+      setDisbursementGoal(null);
+    } catch (mutationError) {
+      toast({
+        title: 'Gagal mencairkan tabungan',
+        description:
+          mutationError instanceof Error
+            ? mutationError.message
+            : 'Silakan coba lagi.',
+        variant: 'error',
+      });
+    } finally {
+      setIsDisbursing(false);
     }
   };
 
@@ -422,6 +476,7 @@ export function GoalsPage() {
                 key={goal.id}
                 goal={goal}
                 onContribute={setContributionGoal}
+                onDisburse={setDisbursementGoal}
                 onEdit={openEditForm}
                 onDelete={setPendingDelete}
               />
@@ -474,12 +529,29 @@ export function GoalsPage() {
       >
         {contributionGoal ? (
           <SavingsContributionForm
+            key={`contribute-${contributionGoal.id}`}
             goal={contributionGoal}
+            mode="contribute"
             onSubmit={handleContribution}
             onCancel={() => setContributionGoal(null)}
           />
         ) : null}
       </Modal>
+
+      <ConfirmDialog
+        open={disbursementGoal !== null}
+        onClose={() => setDisbursementGoal(null)}
+        onConfirm={handleDisburseConfirm}
+        title="Cairkan Tabungan"
+        description={
+          disbursementGoal
+            ? `Cairkan seluruh tabungan target "${disbursementGoal.name}" sebesar ${formatCurrency(disbursementGoal.targetAmount)} ke saldo utama? Progres target tetap 100% dan ditandai sudah cair.`
+            : ''
+        }
+        confirmLabel="Cairkan Sekarang"
+        tone="primary"
+        isLoading={isDisbursing}
+      />
 
       <ConfirmDialog
         open={pendingDelete !== null}

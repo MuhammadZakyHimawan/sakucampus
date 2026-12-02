@@ -1,17 +1,93 @@
 from __future__ import annotations
 
+import calendar
 import uuid
 from datetime import date
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import Budget
+from app.models import Budget, FinanceSettings
 from app.modules.rule_engine.service import RuleEvaluationResult, evaluate_user_finances
 from app.schemas.budget import BudgetCreate, BudgetUpdate
 from app.services import category_service
 from app.services.errors import ConflictError, ResourceNotFoundError, ValidationDomainError
+
+
+def _month_bounds(reference: date) -> tuple[date, date]:
+    start = reference.replace(day=1)
+    last_day = calendar.monthrange(reference.year, reference.month)[1]
+    return start, start.replace(day=last_day)
+
+
+def ensure_current_month_budgets(
+    db: Session,
+    user_id: uuid.UUID,
+    reference: date | None = None,
+) -> None:
+    """Clone the previous period's budgets into the current month exactly once.
+
+    The rollover is idempotent per user per month thanks to the
+    ``finance_settings.last_budget_rollover`` marker. Once it runs, deleting a
+    cloned budget will not cause it to reappear on the next access.
+    """
+    ref = reference or date.today()
+    month_start, month_end = _month_bounds(ref)
+
+    settings = db.get(FinanceSettings, user_id)
+    if settings is None:
+        settings = FinanceSettings(user_id=user_id)
+        db.add(settings)
+        db.flush()
+
+    if settings.last_budget_rollover is not None and settings.last_budget_rollover >= month_start:
+        return
+
+    existing_categories = set(
+        db.scalars(
+            select(Budget.category).where(
+                Budget.user_id == user_id,
+                Budget.period_start <= month_end,
+                Budget.period_end >= month_start,
+            )
+        ).all()
+    )
+
+    source_start = db.scalar(
+        select(func.max(Budget.period_start)).where(
+            Budget.user_id == user_id,
+            Budget.period_start < month_start,
+        )
+    )
+    if source_start is not None:
+        source_budgets = list(
+            db.scalars(
+                select(Budget).where(
+                    Budget.user_id == user_id,
+                    Budget.period_start == source_start,
+                )
+            ).all()
+        )
+        for source in source_budgets:
+            if source.category in existing_categories:
+                continue
+            db.add(
+                Budget(
+                    user_id=user_id,
+                    category=source.category,
+                    limit_amount=source.limit_amount,
+                    period_start=month_start,
+                    period_end=month_end,
+                )
+            )
+
+    settings.last_budget_rollover = month_start
+    try:
+        db.commit()
+    except IntegrityError:
+        # Another concurrent request already performed the rollover.
+        db.rollback()
 
 
 def _has_overlapping_budget(
@@ -41,6 +117,7 @@ def list_budgets(
     period_start: date | None = None,
     period_end: date | None = None,
 ) -> list[Budget]:
+    ensure_current_month_budgets(db, user_id)
     stmt = select(Budget).where(Budget.user_id == user_id)
     if period_start is not None:
         stmt = stmt.where(Budget.period_end >= period_start)

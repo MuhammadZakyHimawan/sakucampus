@@ -15,9 +15,12 @@ export const transactionSchema = z
         .int('Nominal harus bilangan bulat tanpa desimal.')
         .positive('Nominal harus lebih besar dari nol.'),
     ),
-    type: z.enum(['income', 'expense', 'transfer', 'savings'], {
-      errorMap: () => ({ message: 'Jenis transaksi wajib dipilih.' }),
-    }),
+    type: z.enum(
+      ['income', 'expense', 'transfer', 'savings', 'savings_withdrawal'],
+      {
+        errorMap: () => ({ message: 'Jenis transaksi wajib dipilih.' }),
+      },
+    ),
     category: z.string().min(1, 'Kategori wajib dipilih.'),
     date: z
       .string()
@@ -30,6 +33,8 @@ export const transactionSchema = z
       (values.type === 'income' &&
         (INCOME_CATEGORIES as string[]).includes(values.category)) ||
       (values.type === 'savings' && values.category === SAVINGS_CATEGORY) ||
+      (values.type === 'savings_withdrawal' &&
+        values.category === SAVINGS_CATEGORY) ||
       (values.type === 'transfer' && values.category === 'Lainnya');
 
     if (!isValid) {

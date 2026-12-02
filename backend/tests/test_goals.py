@@ -68,6 +68,78 @@ def test_goals_crud_and_contributions_aggregation(client):
     assert client.get("/api/v1/goals", headers=headers).json() == []
 
 
+def test_goal_withdrawals_reduce_progress_and_guard_target(client):
+    headers = _auth_headers(client, email="goalw@example.com")
+
+    created = client.post(
+        "/api/v1/goals",
+        headers=headers,
+        json={"name": "Skin Nana", "targetAmount": 100000, "deadline": "2027-06-01"},
+    )
+    assert created.status_code == 201
+    goal = created.json()
+
+    assert (
+        client.post(
+            f"/api/v1/goals/{goal['id']}/contributions",
+            headers=headers,
+            json={"amount": 40000},
+        ).json()["savedAmount"]
+        == 40000
+    )
+
+    withdrawn = client.post(
+        f"/api/v1/goals/{goal['id']}/withdrawals",
+        headers=headers,
+        json={"amount": 15000, "note": "Butuh mendesak"},
+    )
+    assert withdrawn.status_code == 201
+    assert withdrawn.json()["savedAmount"] == 25000
+
+    over_withdraw = client.post(
+        f"/api/v1/goals/{goal['id']}/withdrawals",
+        headers=headers,
+        json={"amount": 25001},
+    )
+    assert over_withdraw.status_code == 422
+
+    assert (
+        client.post(
+            f"/api/v1/goals/{goal['id']}/contributions",
+            headers=headers,
+            json={"amount": 60000},
+        ).json()["savedAmount"]
+        == 85000
+    )
+
+    exceeding_contribution = client.post(
+        f"/api/v1/goals/{goal['id']}/contributions",
+        headers=headers,
+        json={"amount": 20000},
+    )
+    assert exceeding_contribution.status_code == 422
+
+    assert (
+        client.post(
+            f"/api/v1/goals/{goal['id']}/contributions",
+            headers=headers,
+            json={"amount": 15000},
+        ).json()["savedAmount"]
+        == 100000
+    )
+
+    after_target = client.post(
+        f"/api/v1/goals/{goal['id']}/contributions",
+        headers=headers,
+        json={"amount": 1000},
+    )
+    assert after_target.status_code == 422
+
+    listed = client.get("/api/v1/goals", headers=headers)
+    assert listed.status_code == 200
+    assert listed.json()[0]["savedAmount"] == 100000
+
+
 def test_goals_multi_user_isolation(client):
     headers_a = _auth_headers(client, email="ga@example.com")
     headers_b = _auth_headers(client, email="gb@example.com")

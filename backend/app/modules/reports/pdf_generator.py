@@ -244,7 +244,7 @@ def generate_financial_report_pdf(
         reference_date=p_end,
         period_start=p_start,
         period_end=p_end,
-        evaluate_all_budgets=True,
+        evaluate_all_budgets=False,
     )
     metrics = eval_result.metrics
     categories = group_expenses_by_category(period_transactions)
@@ -537,13 +537,14 @@ def generate_financial_report_pdf(
 
     # 5. REALISASI ANGGARAN (BUDGETS)
     story.append(Paragraph("4. Realisasi Anggaran per Kategori", section_style))
-    if not budgets or not metrics.budget_usages:
+    active_budget_usages = [usage for usage in metrics.budget_usages if usage.is_active]
+    if not budgets or not active_budget_usages:
         story.append(
             Paragraph("Belum ada anggaran kategori yang diatur oleh pengguna.", cell_muted_style)
         )
     else:
         b_rows: list[list] = [["Kategori", "Periode", "Batas", "Terpakai", "Sisa", "%", "Status"]]
-        for usage in metrics.budget_usages:
+        for usage in active_budget_usages:
             b_rows.append(
                 [
                     sanitize_pdf_text(usage.category),

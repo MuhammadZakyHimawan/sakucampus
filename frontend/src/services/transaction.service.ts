@@ -38,7 +38,7 @@ function isCategoryValidForType(input: TransactionInput): boolean {
     return INCOME_CATEGORIES.includes(input.category as IncomeCategory);
   }
 
-  if (input.type === 'savings') {
+  if (input.type === 'savings' || input.type === 'savings_withdrawal') {
     return input.category.trim() === SAVINGS_CATEGORY;
   }
 
