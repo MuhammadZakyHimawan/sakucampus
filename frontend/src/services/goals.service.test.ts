@@ -5,6 +5,7 @@ import {
   addGoalContribution,
   createGoal,
   deleteGoal,
+  disburseGoal,
   getGoals,
   updateGoal,
 } from './goals.service';
@@ -15,6 +16,8 @@ const goals: Goal[] = [
     name: 'Liburan',
     targetAmount: 2_000_000,
     savedAmount: 200_000,
+    withdrawnAmount: 0,
+    isDisbursed: false,
     deadline: '2026-12-31',
   },
   {
@@ -22,6 +25,8 @@ const goals: Goal[] = [
     name: 'Dana Darurat',
     targetAmount: 5_000_000,
     savedAmount: 1_000_000,
+    withdrawnAmount: 0,
+    isDisbursed: false,
     deadline: '2026-06-30',
   },
 ];
@@ -103,5 +108,25 @@ describe('goals service', () => {
     );
     await vi.advanceTimersByTimeAsync(300);
     await missingAssertion;
+  });
+
+  it('disburses only when 100% achieved and prevents duplicate disbursement', async () => {
+    const earlyDisburse = disburseGoal('goal-early');
+    const earlyAssertion = expect(earlyDisburse).rejects.toThrow('progres 100%');
+    await vi.advanceTimersByTimeAsync(300);
+    await earlyAssertion;
+
+    await resolve(addGoalContribution('goal-early', 4_000_000));
+    const disbursed = await resolve(disburseGoal('goal-early'));
+    expect(disbursed.isDisbursed).toBe(true);
+    expect(disbursed.savedAmount).toBe(5_000_000);
+    expect(disbursed.withdrawnAmount).toBe(5_000_000);
+
+    const duplicateDisburse = disburseGoal('goal-early');
+    const duplicateAssertion = expect(duplicateDisburse).rejects.toThrow(
+      'sudah dicairkan',
+    );
+    await vi.advanceTimersByTimeAsync(300);
+    await duplicateAssertion;
   });
 });

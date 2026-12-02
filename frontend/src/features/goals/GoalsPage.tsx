@@ -531,7 +531,6 @@ export function GoalsPage() {
           <SavingsContributionForm
             key={`contribute-${contributionGoal.id}`}
             goal={contributionGoal}
-            mode="contribute"
             onSubmit={handleContribution}
             onCancel={() => setContributionGoal(null)}
           />

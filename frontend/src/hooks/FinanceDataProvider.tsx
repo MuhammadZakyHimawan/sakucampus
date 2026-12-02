@@ -327,6 +327,18 @@ export function FinanceDataProvider({ children }: { children: ReactNode }) {
     [syncNotificationsSilently],
   );
 
+  const syncTransactionsSilently = useCallback(async () => {
+    if (!isAuthenticated) {
+      return;
+    }
+    try {
+      const freshTransactions = await getTransactions();
+      setTransactions(freshTransactions);
+    } catch {
+      // Abaikan kegagalan sinkronisasi transaksi latar belakang.
+    }
+  }, [isAuthenticated]);
+
   const handleAddGoalContribution = useCallback(
     async (id: string, amount: number) => {
       const updated = await addGoalContributionRequest(id, amount);
@@ -335,11 +347,12 @@ export function FinanceDataProvider({ children }: { children: ReactNode }) {
           previous.map((goal) => (goal.id === updated.id ? updated : goal)),
         ),
       );
+      await syncTransactionsSilently();
       setSyncVersion((v) => v + 1);
       void syncNotificationsSilently();
       return updated;
     },
-    [syncNotificationsSilently],
+    [syncNotificationsSilently, syncTransactionsSilently],
   );
 
   const handleDeleteGoal = useCallback(async (id: string) => {
@@ -356,11 +369,12 @@ export function FinanceDataProvider({ children }: { children: ReactNode }) {
           previous.map((goal) => (goal.id === updated.id ? updated : goal)),
         ),
       );
+      await syncTransactionsSilently();
       setSyncVersion((v) => v + 1);
       void syncNotificationsSilently();
       return updated;
     },
-    [syncNotificationsSilently],
+    [syncNotificationsSilently, syncTransactionsSilently],
   );
 
   const handleMarkNotificationRead = useCallback(async (id: string) => {

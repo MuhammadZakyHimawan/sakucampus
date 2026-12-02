@@ -194,3 +194,59 @@ def test_budgets_multi_user_isolation(client):
         == 404
     )
     assert client.delete(f"/api/v1/budgets/{budget_id}", headers=headers_b).status_code == 404
+
+
+def test_active_budgets_consistency_across_reports_and_rule_engine(client):
+    headers = _auth_headers(client, email="consistency@example.com")
+    previous_start, previous_end = _previous_month_bounds()
+    current_start, current_end = _month_bounds()
+
+    # Create expired previous-month budget and an exceeding expense in previous month
+    assert (
+        client.post(
+            "/api/v1/budgets",
+            headers=headers,
+            json={
+                "category": "Gaya Hidup",
+                "limit": 100000,
+                "periodStart": previous_start.isoformat(),
+                "periodEnd": previous_end.isoformat(),
+            },
+        ).status_code
+        == 201
+    )
+    assert (
+        client.post(
+            "/api/v1/transactions",
+            headers=headers,
+            json={
+                "description": "Belanja bulan lalu",
+                "amount": 312000,
+                "type": "expense",
+                "category": "Gaya Hidup",
+                "date": previous_end.isoformat(),
+            },
+        ).status_code
+        == 201
+    )
+
+    # Trigger rollover into current month & check active budgets have 0 spent in current month
+    all_budgets = client.get("/api/v1/budgets", headers=headers).json()
+    active_budgets = [
+        b for b in all_budgets if b["periodStart"] <= date.today().isoformat() <= b["periodEnd"]
+    ]
+    assert len(active_budgets) == 1
+    assert active_budgets[0]["periodStart"] == current_start.isoformat()
+    assert active_budgets[0]["periodEnd"] == current_end.isoformat()
+
+    # Analytics report & Rule Engine must only reflect active current-month budget (0 spent)
+    report = client.get(
+        "/api/v1/analytics/report", headers=headers, params={"preset": "30d"}
+    ).json()
+    assert len(report["budgets"]) == 1
+    assert report["budgets"][0]["budget"]["category"] == "Gaya Hidup"
+    assert report["budgets"][0]["used"] == 0
+    assert not any("Gaya Hidup" in alert["title"] for alert in report["ruleAlerts"])
+
+    eval_res = client.post("/api/v1/rule-engine/evaluate", headers=headers).json()
+    assert not any("Gaya Hidup" in alert["title"] for alert in eval_res["alerts"])

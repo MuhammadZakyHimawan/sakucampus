@@ -60,6 +60,8 @@ describe('calculation utilities', () => {
       name: 'Dana Darurat',
       targetAmount: 1_000_000,
       savedAmount: 550_000,
+      withdrawnAmount: 0,
+      isDisbursed: false,
       deadline: '2026-12-31',
     };
 

@@ -78,12 +78,11 @@ export function BudgetsPage() {
 
   const overviewItems = useMemo(
     () => {
-      const currentMonth = toISODate(new Date()).slice(0, 7);
+      const today = toISODate(new Date());
       return budgets
         .filter(
           (budget) =>
-            budget.periodStart.slice(0, 7) <= currentMonth &&
-            budget.periodEnd.slice(0, 7) >= currentMonth,
+            budget.periodStart <= today && budget.periodEnd >= today,
         )
         .map((budget) => {
           const used = computeBudgetUsage(budget, transactions);

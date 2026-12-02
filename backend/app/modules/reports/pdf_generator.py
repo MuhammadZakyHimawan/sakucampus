@@ -85,6 +85,8 @@ _TX_TYPE_LABELS: dict[str, str] = {
     "income": "Pemasukan",
     "expense": "Pengeluaran",
     "transfer": "Transfer",
+    "savings": "Tabungan",
+    "savings_withdrawal": "Pencairan Tabungan",
 }
 
 _BUDGET_STATUS_LABELS: dict[str, str] = {
@@ -583,27 +585,38 @@ def generate_financial_report_pdf(
             Paragraph("Belum ada target tabungan yang dibuat oleh pengguna.", cell_muted_style)
         )
     else:
-        g_rows: list[list] = [["Nama Target", "Terkumpul", "Nominal Target", "Progres", "Deadline"]]
+        goals_by_id = {g.id: g for g in goals}
+        g_rows: list[list] = [
+            ["Nama Target", "Terkumpul", "Nominal Target", "Progres", "Status", "Deadline"]
+        ]
         for gp in metrics.goal_progresses:
+            goal_item = goals_by_id.get(gp.goal_id)
+            if goal_item is not None and goal_item.is_disbursed:
+                goal_status = "Sudah cair"
+            elif gp.percentage >= 100.0:
+                goal_status = "Belum cair"
+            else:
+                goal_status = "Aktif"
             g_rows.append(
                 [
                     Paragraph(_para_text(gp.name), cell_style),
                     format_rupiah(gp.saved_amount),
                     format_rupiah(gp.target_amount),
                     f"{gp.percentage_int}%",
+                    goal_status,
                     _format_date_id(gp.deadline),
                 ]
             )
         g_table = Table(
             g_rows,
-            colWidths=[content_width - 114 * mm, 32 * mm, 32 * mm, 20 * mm, 30 * mm],
+            colWidths=[content_width - 130 * mm, 29 * mm, 29 * mm, 16 * mm, 26 * mm, 30 * mm],
             repeatRows=1,
         )
         g_style = _base_table_style(COLOR_PRIMARY)
         g_style.extend(
             [
                 ("ALIGN", (1, 1), (3, -1), "RIGHT"),
-                ("ALIGN", (4, 1), (4, -1), "CENTER"),
+                ("ALIGN", (4, 1), (5, -1), "CENTER"),
                 ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, COLOR_ZEBRA]),
             ]
         )
@@ -628,7 +641,11 @@ def generate_financial_report_pdf(
     else:
         tx_rows: list[list] = [["Tanggal", "Deskripsi", "Jenis", "Kategori", "Sumber", "Nominal"]]
         for tx in period_transactions:
-            prefix = "+" if tx.type == "income" else ("-" if tx.type == "expense" else "")
+            prefix = (
+                "+"
+                if tx.type in {"income", "savings_withdrawal"}
+                else ("-" if tx.type in {"expense", "savings"} else "")
+            )
             source_label = "Telegram" if tx.source == "telegram" else "Web"
             tx_rows.append(
                 [

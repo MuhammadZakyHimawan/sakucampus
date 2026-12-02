@@ -3,16 +3,16 @@ from __future__ import annotations
 import uuid
 from datetime import date, timedelta
 
-from sqlalchemy import desc, select
+from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
 from app.core.categories import TransactionSource, TransactionType
-from app.models import Transaction
+from app.models import Goal, GoalContribution, GoalWithdrawal, Transaction
 from app.modules.rule_engine.service import RuleEvaluationResult, evaluate_user_finances
 from app.schemas.settings import PeriodPreset
 from app.schemas.transaction import TransactionCreate, TransactionUpdate
 from app.services import category_service
-from app.services.errors import ResourceNotFoundError
+from app.services.errors import ResourceNotFoundError, ValidationDomainError
 
 
 def resolve_preset_dates(
@@ -157,6 +157,40 @@ def delete_transaction_with_evaluation(
     transaction_id: uuid.UUID,
 ) -> RuleEvaluationResult:
     transaction = get_transaction(db, user_id, transaction_id)
+
+    if transaction.type == "savings_withdrawal":
+        withdrawals = list(
+            db.scalars(
+                select(GoalWithdrawal).where(GoalWithdrawal.transaction_id == transaction.id)
+            ).all()
+        )
+        for withdrawal in withdrawals:
+            db.delete(withdrawal)
+    elif transaction.type == "savings":
+        contributions = list(
+            db.scalars(
+                select(GoalContribution).where(GoalContribution.transaction_id == transaction.id)
+            ).all()
+        )
+        for contribution in contributions:
+            goal = db.get(Goal, contribution.goal_id)
+            if goal is not None:
+                withdrawn_total = int(
+                    db.scalar(
+                        select(func.coalesce(func.sum(GoalWithdrawal.amount), 0)).where(
+                            GoalWithdrawal.goal_id == goal.id
+                        )
+                    )
+                    or 0
+                )
+                if withdrawn_total >= goal.target_amount:
+                    raise ValidationDomainError(
+                        f"Transaksi setoran untuk target '{goal.name}' tidak dapat dihapus "
+                        "karena tabungan sudah dicairkan. Batalkan transaksi pencairan "
+                        "terlebih dahulu."
+                    )
+            db.delete(contribution)
+
     db.delete(transaction)
     db.commit()
     return evaluate_user_finances(db, user_id, persist_notifications=True)

@@ -46,6 +46,8 @@ _TYPE_LABEL: dict[str, str] = {
     "income": "Pemasukan",
     "expense": "Pengeluaran",
     "transfer": "Transfer",
+    "savings": "Tabungan",
+    "savings_withdrawal": "Pencairan Tabungan",
 }
 
 _STATUS_BADGE: dict[str, str] = {
@@ -622,6 +624,44 @@ async def _handle_natural_transaction(
         db.commit()
 
 
+_DISBURSE_PREFIX_RE = re.compile(
+    r"^\s*(?:(?:saya|aku|gue|gw)\s+)?(?:(?:bisa\s+)?tolong\s+|mau\s+|minta\s+|ingin\s+)?"
+    r"(tarik|ambil|cairkan|cairin|cair)\b",
+    re.IGNORECASE,
+)
+
+
+def _extract_disbursement_arg(db: Session, user: User, stripped: str) -> str | None:
+    match = _DISBURSE_PREFIX_RE.match(stripped)
+    if match is None:
+        return None
+
+    verb = match.group(1).lower()
+    remainder = stripped[match.end() :].strip()
+    has_tabungan_keyword = bool(re.search(r"\btabungan\b", remainder, re.IGNORECASE))
+    cleaned_remainder = re.sub(r"\btabungan\b", " ", remainder, flags=re.IGNORECASE)
+    cleaned_remainder = " ".join(cleaned_remainder.split())
+
+    if verb in {"cairkan", "cairin", "cair"} or has_tabungan_keyword:
+        return cleaned_remainder
+
+    # For generic verbs like "tarik" / "ambil" without "tabungan",
+    # only treat as disbursement if the text matches an existing user goal.
+    amount_info = parse_amount_and_description(cleaned_remainder)
+    candidate_name = amount_info.clean_description.strip().lower()
+    if candidate_name and candidate_name != "transaksi":
+        goals = list_goals(db, user.id)
+        for goal in goals:
+            goal_lower = goal.name.lower()
+            if (
+                candidate_name == goal_lower
+                or candidate_name in goal_lower
+                or goal_lower in candidate_name
+            ):
+                return cleaned_remainder
+    return None
+
+
 async def handle_telegram_update(
     db: Session,
     update: dict[str, Any],
@@ -723,19 +763,8 @@ async def handle_telegram_update(
 
     if re.match(r"^\s*nabung\b", stripped, re.IGNORECASE):
         await _handle_savings(db, client, user, chat_id, stripped[len("nabung") :].strip())
-    elif re.match(
-        r"^\s*(tarik|ambil|cairkan|cairin|cair)\b.*\btabungan\b",
-        stripped,
-        re.IGNORECASE,
-    ):
-        match = re.match(
-            r"^\s*(?:tarik|ambil|cairkan|cairin|cair)\b",
-            stripped,
-            re.IGNORECASE,
-        )
-        remainder = stripped[match.end() :].strip() if match else stripped
-        remainder = re.sub(r"^\s*tabungan\b", "", remainder, count=1, flags=re.IGNORECASE).strip()
-        await _handle_disbursement(db, client, user, chat_id, remainder)
+    elif (disburse_arg := _extract_disbursement_arg(db, user, stripped)) is not None:
+        await _handle_disbursement(db, client, user, chat_id, disburse_arg)
     else:
         await _handle_natural_transaction(db, client, user, chat_id, stripped)
     return True

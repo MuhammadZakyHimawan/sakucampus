@@ -1,5 +1,8 @@
+import base64
+import contextlib
 import re
 import uuid
+import zlib
 from datetime import date, timedelta
 
 from sqlalchemy import select
@@ -193,3 +196,120 @@ def test_pdf_report_filters_validation_security_and_direct_helper(client, db_ses
     # User A has transactions + alerts so PDF stream is larger than empty User B's PDF
     assert len(pdf_a) > len(pdf_b)
     assert client.get("/api/v1/reports/pdf", headers=headers_b).status_code == 200
+
+
+def _extract_pdf_text_streams(pdf_bytes: bytes) -> str:
+    tokens: list[str] = []
+    for match in re.finditer(rb"stream\r?\n(.*?)endstream", pdf_bytes, re.DOTALL):
+        raw = match.group(1).strip()
+        decoded = raw
+        if decoded.endswith(b"~>"):
+            with contextlib.suppress(Exception):
+                decoded = base64.a85decode(decoded, adobe=True)
+        with contextlib.suppress(zlib.error):
+            decoded = zlib.decompress(decoded)
+        stream_str = decoded.decode("latin-1", errors="ignore")
+        for text_match in re.finditer(r"\(([^)]*)\)\s*Tj", stream_str):
+            tokens.append(text_match.group(1))
+    return " ".join(tokens)
+
+
+def test_pdf_report_active_budgets_goal_statuses_and_savings_labels(client):
+    _, headers = _register_user(client, "pdf_p3@example.com", "Zaky")
+    today = date.today()
+    current_start = today.replace(day=1)
+    prev_end = current_start - timedelta(days=1)
+    prev_start = prev_end.replace(day=1)
+
+    # Create an expired previous-month budget that was exceeded
+    client.post(
+        "/api/v1/budgets",
+        headers=headers,
+        json={
+            "category": "Tagihan",
+            "limit": 100000,
+            "periodStart": prev_start.isoformat(),
+            "periodEnd": prev_end.isoformat(),
+        },
+    )
+    client.post(
+        "/api/v1/transactions",
+        headers=headers,
+        json={
+            "description": "Bayar tagihan bulan lalu",
+            "amount": 350000,
+            "type": "expense",
+            "category": "Tagihan",
+            "date": prev_end.isoformat(),
+        },
+    )
+
+    # Create active current-month budget for Transportasi (exceeded)
+    client.post(
+        "/api/v1/budgets",
+        headers=headers,
+        json={
+            "category": "Transportasi",
+            "limit": 100000,
+            "periodStart": current_start.isoformat(),
+            "periodEnd": (today + timedelta(days=5)).isoformat(),
+        },
+    )
+    client.post(
+        "/api/v1/transactions",
+        headers=headers,
+        json={
+            "description": "Bensin motor",
+            "amount": 150000,
+            "type": "expense",
+            "category": "Transportasi",
+            "date": today.isoformat(),
+        },
+    )
+
+    # Create two goals: one disbursed (100%), one achieved but not yet disbursed (100%)
+    g_disbursed = client.post(
+        "/api/v1/goals",
+        headers=headers,
+        json={
+            "name": "Ban Motor",
+            "targetAmount": 200000,
+            "deadline": (today + timedelta(days=10)).isoformat(),
+        },
+    ).json()
+    client.post(
+        f"/api/v1/goals/{g_disbursed['id']}/contributions",
+        headers=headers,
+        json={"amount": 200000},
+    )
+    client.post(f"/api/v1/goals/{g_disbursed['id']}/disburse", headers=headers)
+
+    g_pending = client.post(
+        "/api/v1/goals",
+        headers=headers,
+        json={
+            "name": "Sepatu Kuliah",
+            "targetAmount": 300000,
+            "deadline": (today + timedelta(days=20)).isoformat(),
+        },
+    ).json()
+    client.post(
+        f"/api/v1/goals/{g_pending['id']}/contributions",
+        headers=headers,
+        json={"amount": 300000},
+    )
+
+    res = client.get("/api/v1/reports/pdf", headers=headers, params={"preset": "month"})
+    assert res.status_code == 200
+    text = _extract_pdf_text_streams(res.content)
+
+    # Active budget Transportasi must appear; expired Tagihan alert must NOT appear
+    assert "Anggaran Transportasi terlampaui" in text
+    assert "Anggaran Tagihan terlampaui" not in text
+
+    # Goal statuses & transaction labels must be human-readable Indonesian (no raw enum)
+    assert "Sudah cair" in text
+    assert "Belum cair" in text
+    assert "Tabungan" in text
+    assert "Pencairan Tabungan" in text
+    assert "savings_withdrawal" not in text

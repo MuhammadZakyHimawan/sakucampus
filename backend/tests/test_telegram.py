@@ -389,3 +389,100 @@ def test_webhook_secret_realtime_web_push_and_unlink(client, db_session, monkeyp
         json=_make_private_update(444004, "/saldo"),
     )
     assert "belum terhubung" in fake_tg.messages[-1][1]
+
+
+def test_telegram_natural_disbursement_variants_and_guards(client):
+    fake_tg = FakeTelegramClient()
+    set_telegram_client_override(fake_tg)
+
+    _, headers = _register_user(client, "tg_disburse@example.com", "Raka")
+    token = client.post("/api/v1/telegram/link-token", headers=headers).json()["token"]
+    client.post(
+        "/api/v1/telegram/webhook",
+        json=_make_private_update(555001, f"/start {token}"),
+    )
+
+    # Create 3 goals: one at 50%, two at 100%
+    g1 = client.post(
+        "/api/v1/goals",
+        headers=headers,
+        json={"name": "ban motor baru", "targetAmount": 200000, "deadline": "2027-06-01"},
+    ).json()
+    g2 = client.post(
+        "/api/v1/goals",
+        headers=headers,
+        json={"name": "motor baru", "targetAmount": 1000000, "deadline": "2027-06-01"},
+    ).json()
+    g3 = client.post(
+        "/api/v1/goals",
+        headers=headers,
+        json={"name": "helm baru", "targetAmount": 150000, "deadline": "2027-06-01"},
+    ).json()
+    g4 = client.post(
+        "/api/v1/goals",
+        headers=headers,
+        json={"name": "jaket kampus", "targetAmount": 100000, "deadline": "2027-06-01"},
+    ).json()
+
+    client.post(f"/api/v1/goals/{g1['id']}/contributions", headers=headers, json={"amount": 200000})
+    client.post(f"/api/v1/goals/{g2['id']}/contributions", headers=headers, json={"amount": 210000})
+    client.post(f"/api/v1/goals/{g3['id']}/contributions", headers=headers, json={"amount": 150000})
+    client.post(f"/api/v1/goals/{g4['id']}/contributions", headers=headers, json={"amount": 100000})
+
+    # /goals before disbursement should show "Belum cair" for 100% targets and "Aktif" for <100%
+    client.post("/api/v1/telegram/webhook", json=_make_private_update(555001, "/goals"))
+    goals_msg = fake_tg.messages[-1][1]
+    assert "ban motor baru</b> (100%) - Belum cair" in goals_msg
+    assert "motor baru</b> (21%) - Aktif" in goals_msg
+
+    # 1. Exact Perbaikan 3 phrase: "Cairkan tabungan ban motor baru 200k"
+    client.post(
+        "/api/v1/telegram/webhook",
+        json=_make_private_update(555001, "Cairkan tabungan ban motor baru 200k"),
+    )
+    reply_1 = fake_tg.messages[-1][1]
+    assert "Tabungan berhasil dicairkan!" in reply_1
+    assert "Sudah cair" in reply_1
+    assert "100%" in reply_1
+
+    # Verify it did NOT record an expense transaction
+    txs = client.get("/api/v1/transactions", headers=headers).json()
+    assert not any(tx["type"] == "expense" for tx in txs)
+    assert any(tx["type"] == "savings_withdrawal" and tx["amount"] == 200000 for tx in txs)
+
+    # 2. Duplicate disbursement must be rejected
+    client.post(
+        "/api/v1/telegram/webhook",
+        json=_make_private_update(555001, "mau cairkan tabungan ban motor baru"),
+    )
+    assert "Pencairan ditolak" in fake_tg.messages[-1][1]
+    assert "sudah dicairkan" in fake_tg.messages[-1][1]
+
+    # 3. Disbursement of <100% goal must be rejected
+    client.post(
+        "/api/v1/telegram/webhook",
+        json=_make_private_update(555001, "cairkan motor baru"),
+    )
+    assert "Pencairan ditolak" in fake_tg.messages[-1][1]
+    assert "100%" in fake_tg.messages[-1][1]
+
+    # 4. Variant without word "tabungan" and polite prefix: "tolong cairin helm baru"
+    client.post(
+        "/api/v1/telegram/webhook",
+        json=_make_private_update(555001, "tolong cairin helm baru"),
+    )
+    assert "Tabungan berhasil dicairkan!" in fake_tg.messages[-1][1]
+    assert "helm baru" in fake_tg.messages[-1][1]
+
+    # 5. Variant with "mau cairkan tabungan jaket kampus"
+    client.post(
+        "/api/v1/telegram/webhook",
+        json=_make_private_update(555001, "mau cairkan tabungan jaket kampus"),
+    )
+    assert "Tabungan berhasil dicairkan!" in fake_tg.messages[-1][1]
+    assert "jaket kampus" in fake_tg.messages[-1][1]
+
+    # /goals after disbursement should show "Sudah cair" and keep 100%
+    client.post("/api/v1/telegram/webhook", json=_make_private_update(555001, "/goals"))
+    goals_after = fake_tg.messages[-1][1]
+    assert "ban motor baru</b> (100%) - Sudah cair" in goals_after

@@ -74,7 +74,7 @@ def evaluate_user_finances(
     # Lazy import to avoid a circular dependency with budget_service.
     from app.services.budget_service import ensure_current_month_budgets
 
-    ensure_current_month_budgets(db, user_id)
+    ensure_current_month_budgets(db, user_id, reference=ref)
 
     settings = db.get(FinanceSettings, user_id)
     if settings is None:
